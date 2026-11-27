@@ -1,6 +1,7 @@
 """RLS and role assertions; run only on a disposable local Supabase-compatible DB."""
 
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import Engine, select, text
@@ -133,3 +134,89 @@ def test_anonymous_role_cannot_read_or_write_company_data(
                     ),
                     {"workspace_id": workspace_id, "register_id": f"ANON-{uuid.uuid4()}"},
                 )
+
+
+def test_execution_grant_insert_is_workspace_scoped_and_single_use(
+    admin_engine, runtime_engine, records
+) -> None:
+    workspace_id, _company_id = records
+    user_id = uuid.uuid4()
+    token_hash = uuid.uuid4().hex * 2
+    other_workspace_id = uuid.uuid4()
+    with Session(admin_engine) as session, session.begin():
+        session.add(WorkspaceMember(workspace_id=workspace_id, auth_user_id=user_id, role="member"))
+        session.add(
+            Workspace(
+                id=other_workspace_id,
+                name="SYNTHETIC GRANT ISOLATION WORKSPACE",
+                slug=f"grant-isolation-{other_workspace_id}",
+            )
+        )
+
+    try:
+        with runtime_engine.connect() as connection, connection.begin():
+            connection.execute(
+                text("SELECT set_config('companyscope.user_id', :user_id, true)"),
+                {"user_id": str(user_id)},
+            )
+            connection.execute(
+                text("""
+                    INSERT INTO public.research_execution_grants
+                        (workspace_id, auth_user_id, token_sha256, company_name,
+                         jurisdiction, expires_at)
+                    VALUES (:workspace_id, :user_id, :token_hash, 'Synthetic Ltd', 'GB',
+                            :expires_at)
+                """),
+                {
+                    "workspace_id": workspace_id,
+                    "user_id": user_id,
+                    "token_hash": token_hash,
+                    "expires_at": datetime.now(UTC) + timedelta(minutes=2),
+                },
+            )
+            claimed = (
+                connection.execute(
+                    text("SELECT * FROM public.companyscope_consume_research_grant(:token_hash)"),
+                    {"token_hash": token_hash},
+                )
+                .mappings()
+                .first()
+            )
+            assert str(claimed["workspace_id"]) == str(workspace_id)
+            assert str(claimed["auth_user_id"]) == str(user_id)
+            replay = (
+                connection.execute(
+                    text("SELECT * FROM public.companyscope_consume_research_grant(:token_hash)"),
+                    {"token_hash": token_hash},
+                )
+                .mappings()
+                .first()
+            )
+            assert replay is None
+
+            with pytest.raises(SQLAlchemyError):
+                with connection.begin_nested():
+                    connection.execute(
+                        text("SELECT token_sha256 FROM public.research_execution_grants")
+                    )
+
+            with pytest.raises(SQLAlchemyError):
+                with connection.begin_nested():
+                    connection.execute(
+                        text("""
+                            INSERT INTO public.research_execution_grants
+                                (workspace_id, auth_user_id, token_sha256, company_name,
+                                 jurisdiction, expires_at)
+                            VALUES (:workspace_id, :user_id, :token_hash,
+                                    'Synthetic Ltd', 'GB', :expires_at)
+                        """),
+                        {
+                            "workspace_id": other_workspace_id,
+                            "user_id": user_id,
+                            "token_hash": uuid.uuid4().hex * 2,
+                            "expires_at": datetime.now(UTC) + timedelta(minutes=2),
+                        },
+                    )
+    finally:
+        with Session(admin_engine) as session, session.begin():
+            session.delete(session.get(Workspace, other_workspace_id))

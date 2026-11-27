@@ -1,0 +1,163 @@
+# First Genuine Research Execution: Tesco PLC
+
+This runbook prepares one authenticated UK corporate research execution through n8n and FastAPI. It does not contain credentials and no provider request has been made as part of preparing it.
+
+## Configuration inspection
+
+The ignored `backend/.env` was inspected by loading typed settings and printing only whether fields were set. No values, URLs, passwords, tokens, certificate paths, or provider keys were printed.
+
+| Setting | Current state | Needed for the Tesco run |
+| --- | --- | --- |
+| `COMPANYSCOPE_DATABASE_URL` | Configured | Yes; runtime database access is required for persistence. |
+| `COMPANYSCOPE_MIGRATION_DATABASE_URL` | Configured | Apply Alembic revision `20261127_03` before the run; it adds one-use execution grants. |
+| `COMPANYSCOPE_DATABASE_SSLMODE` | `verify-full` | Keep as configured. |
+| `COMPANYSCOPE_DATABASE_SSLROOTCERT` | Points to an existing file | Keep as configured; do not weaken TLS. |
+| `COMPANYSCOPE_SUPABASE_URL` | Configured; public JWKS metadata returned ES256 signing keys | **Required and compatible.** The backend accepts ES256 and resolves verification keys through JWKS. |
+| `COMPANYSCOPE_SUPABASE_JWT_SECRET` | Missing | Not required for the observed ES256 signing configuration. Do not add an HS256 secret unless the project signing algorithm changes to HS256. |
+| `COMPANYSCOPE_COMPANIES_HOUSE_API_KEY` | Configured | Required for the UK registry lookup. |
+| `COMPANYSCOPE_TAVILY_API_KEY` | Configured | Required for public evidence search. |
+| `COMPANYSCOPE_OPENAI_API_KEY` | Configured | Required for structured analysis. |
+| `COMPANYSCOPE_OPENAI_RESEARCH_MODEL` | Configured as `gpt-4.1-mini` | Keep unless choosing another Responses API model that supports strict JSON Schema output. |
+| `COMPANYSCOPE_LANGSMITH_API_KEY` | Configured | Enables trace submission; a trace is genuine only after a real run and successful trace write. |
+| `COMPANYSCOPE_OPENREGISTER_API_KEY` | Missing | Not needed for a UK (`GB`) run. |
+| `COMPANYSCOPE_N8N_API_KEY` | Missing | Not needed by this workflow; it forwards to FastAPI and does not call the n8n management API. |
+| Frontend `VITE_SUPABASE_URL` | Configured in ignored `frontend/.env` | Required for browser sign-in. |
+| Frontend `VITE_SUPABASE_ANON_KEY` | Configured as a public publishable key in ignored `frontend/.env` | Required for browser sign-in. Never use the service-role key. |
+
+All requested provider credentials and the Supabase URL are now configured in the ignored backend environment. The project's public JWKS metadata reports ES256, which the backend supports; no server-side HS256 secret is needed. Do not put provider keys in `frontend/.env`, n8n, command arguments, or chat. Never configure a Supabase service-role key in the frontend or as the user's bearer token.
+
+Both environment files are present and ignored by Git. Preserve the configured database URLs and CA certificate. Keep `COMPANYSCOPE_DATABASE_SSLMODE=verify-full`. The backend environment file is owner-readable only. `frontend/.env` contains the Supabase URL and public publishable key; all provider credentials remain server-side. Start the frontend from `frontend/` with `npm run dev -- --host 127.0.0.1`, then sign in through the app.
+
+## Provision the first user and workspace
+
+No application endpoint currently creates users, workspaces, or memberships. Do not loosen the runtime role or add a public bootstrap endpoint for this test.
+
+1. In Supabase Auth, invite or create the intended test user. Have that person complete sign-in through the CompanyScope frontend. Do not create an anonymous user or share an access token.
+2. Obtain the user's UUID from the Supabase Auth user record. This UUID is an identifier, not a credential. Do not copy a token into SQL or the n8n workflow.
+3. Have the authorized database operator perform this one-time, data-only bootstrap using the approved table-owner/migration administrative connection. The `companyscope_app` runtime role cannot write memberships and must not be granted that access. Choose a new unique slug and replace both marked placeholders with the verified user UUID and a unique slug suffix:
+
+   ```sql
+   DO $bootstrap$
+   DECLARE
+       bootstrap_user_id uuid := 'REPLACE_WITH_VERIFIED_SUPABASE_USER_UUID';
+       created_workspace_id uuid;
+   BEGIN
+       INSERT INTO public.workspaces (name, slug)
+       VALUES (
+           'CompanyScope Research Pilot',
+           'companyscope-research-pilot-REPLACE_WITH_UNIQUE_SUFFIX'
+       )
+       RETURNING id INTO created_workspace_id;
+
+       INSERT INTO public.workspace_members
+           (workspace_id, auth_user_id, role, is_active)
+       VALUES (created_workspace_id, bootstrap_user_id, 'owner', true);
+   END
+   $bootstrap$;
+   ```
+
+   This inserts only the initial workspace and membership rows; it does not create/alter schema, grants, roles, or RLS policies. It is a privileged one-time issuance step because no authenticated workspace-provisioning service exists yet; the table-owner role can bypass RLS as owner. It does not disable policies or change runtime grants. Use the trusted operator's approved, audited procedure and a UUID verified against the signed-in Supabase Auth user. Do not execute as `companyscope_app`. Keep the migration credential out of SQL text, shell arguments, history, logs, and chat. If this trusted bootstrap is not authorized, stop and add an approved provisioning service before proceeding; do not work around policies or grant write access to the runtime role.
+   Retrieve the new workspace UUID for the runner with a read-only query using the exact unique slug you chose:
+
+   ```sql
+   SELECT id
+   FROM public.workspaces
+   WHERE slug = 'companyscope-research-pilot-REPLACE_WITH_UNIQUE_SUFFIX';
+   ```
+
+   The workspace UUID is not an access token; the signed-in user JWT and active membership still determine authorization.
+4. The runner now reads the Supabase URL and public publishable key from ignored `frontend/.env`, prompts for the Supabase email and application password (password input is hidden), and exchanges them directly with Supabase Auth using the password grant. The returned user access token stays in process memory and is never printed or written to disk. The runner then calls the authenticated FastAPI workspace list and stops unless the signed-in user can access the configured workspace. FastAPI validates the token and active membership; the workspace header is only a selector, not authorization.
+
+## Rotate the database role passwords independently
+
+The current database roles are already provisioned and the application schema exists. Do **not** rerun `provision_supabase_roles.py --apply`: it is an initial role bootstrap for an empty schema and resets both passwords together. For a later one-role-at-a-time rotation:
+
+1. Obtain the project host, port, connection mode, administrative login, and CA path from the trusted Supabase Connect/setup records. Keep the CA certificate and use `verify-full`. Connect interactively; omit `PGPASSWORD`, password URL parameters, and password command arguments:
+
+   ```bash
+   PGSSLMODE=verify-full PGSSLROOTCERT='<absolute CA certificate path>' \
+     psql --host='<host from Supabase Connect>' --port='<port>' \
+       --username='<administrative login from Supabase Connect>' --dbname=postgres
+   ```
+
+   Enter the administrative password only at psql's hidden prompt.
+2. At the `psql` prompt, rotate exactly one role using psql's hidden password prompt. For the runtime login:
+
+   ```text
+   \password companyscope_app
+   ```
+
+   For the migration login, perform a separate rotation:
+
+   ```text
+   \password companyscope_migrator
+   ```
+
+   Choose each new password independently in your approved password manager. Do not use `ALTER ROLE ... PASSWORD`, because a password literal can enter SQL history/logging. Exit with `\q`. Do not change role flags, memberships, grants, schema ownership, or RLS.
+3. Update the local DSNs with the existing interactive writer:
+
+   ```bash
+   cd /Users/seanl/Projects/companyscope-capstone/backend
+   ../.venv/bin/python scripts/configure_database_env.py
+   ```
+
+   It prompts without echo for both role passwords, so for a single-role rotation enter the newly rotated password for that role and the unchanged password for the other role. It URL-encodes passwords, atomically rewrites only the database settings in `backend/.env`, retains `verify-full` and the CA path, and reapplies owner-only file permissions.
+4. Verify both DSNs without showing them:
+
+   ```bash
+   ../.venv/bin/python scripts/check_runtime_role.py
+   ../.venv/bin/python -m alembic current
+   ```
+
+   `check_runtime_role.py` checks the restricted runtime login; `alembic current` makes a read-only migration-role connection. Restart FastAPI after rotating the runtime password so its pool uses the new URL. Re-run this four-step procedure separately for the other role when ready. No migration is run by these checks.
+
+## Current local connectivity check
+
+At the latest previously verified setup, `frontend/.env` is ignored and contains the Supabase URL and public publishable key. The effective frontend API target is port 8011. The backend runtime-role check passed, the hosted database is connected, and Alembic was at `20261127_02` before this grant migration. Apply revision `20261127_03` using the migration role before testing the grant path. Supabase JWT signing uses ES256, which the backend supports; no HS256 secret is needed.
+
+When the API is not already running, start it from `backend/`:
+
+```bash
+../.venv/bin/python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8011
+```
+
+Verify `http://127.0.0.1:8011/api/v1/health`, `/docs`, and that `/api/v1/research/execution-grants` and `/api/v1/research/execute` appear in the API schema before importing/running the n8n workflow.
+
+## n8n availability and port
+
+The prior local check confirmed n8n 2.49.8 running on port 5678 with the existing profile and retention settings. This runbook does not restart it. Import the updated workflow into that existing profile and use **Listen for test event**; if its process is no longer available, use the established launcher procedure without altering its profile or database.
+
+The backend's established local port is **8011**. The workflow HTTP Request node now calls `http://127.0.0.1:8011/api/v1/research/execute`.
+
+1. From `backend/`, start the API:
+
+   ```bash
+   ../.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8011
+   ```
+
+2. Verify `http://127.0.0.1:8011/api/v1/health` and `http://127.0.0.1:8011/docs` locally.
+3. Import `n8n/workflow.json` into the local n8n UI. It is inactive by default. Use **Listen for test event** to open the test webhook. The local test script defaults to `http://127.0.0.1:5678/webhook-test/companyscope/round1/research`. If the n8n instance uses a different local port, pass its loopback test webhook URL with `--webhook-url`. For remote n8n, use HTTPS only.
+
+## Reproducible Tesco PLC test
+
+This test makes real Companies House, Tavily, and OpenAI requests and may consume quota or incur charges. It requires the listed credentials, the signed-in user's active workspace membership, the applied Alembic head, FastAPI on port 8011, and n8n listening for the test webhook. The script reads the Supabase URL and public publishable key from `frontend/.env`, prompts for the account email and hidden application password, and obtains a user access token directly from Supabase Auth. It checks membership in the fixed workspace `de730c5b-453d-4eae-8727-2ab0a8bf0c35` through authenticated FastAPI before proceeding. The password and user JWT remain in the runner process; FastAPI issues an opaque two-minute single-use capability bound to the user, workspace and Tesco PLC/GB request. Only that capability is sent to n8n, never the Supabase JWT. The runner requires the exact typed confirmation `RUN TESCO PLC RESEARCH` before requesting the grant.
+
+With the API and n8n test webhook listening, run from the repository root:
+
+```bash
+.venv/bin/python backend/scripts/run_tesco_e2e.py
+```
+
+The authenticated grant request body is:
+
+```json
+{
+  "company_name": "Tesco PLC",
+  "jurisdiction": "GB",
+  "confirm_external_request": true
+}
+```
+
+The n8n webhook body contains only `{"execution_token":"…"}`. It is short-lived, one-time and must not be saved or logged. After a successful response, the runner verifies the run, company, snapshot, sources, findings/evidence links, report/report links, and API usage under the RLS-protected runtime role. It writes sanitized IDs, record counts, verification-state counts, public source URLs, actual usage values, and LangSmith trace ID (if verified) to a timestamped JSON file under `docs/evidence/`. The evidence omits report prose, raw source content, credentials, and tokens. The runner prints the actual result returned from FastAPI with sensitive fields redacted. `langsmith_trace_submitted` and `langsmith_trace_id` are returned only after the backend reads the completed trace back from LangSmith; confirm it in the configured project.
+
+No end-to-end research request has been made as part of preparing this runner. The SQL bootstrap was a privileged one-time setup; normal research remains behind verified JWT authentication for grant issuance, active workspace membership, transaction-local RLS context, and the restricted runtime role. The one-use grant flow avoids forwarding JWTs to n8n. The workflow and local process disable successful, failed, manual and in-progress execution-data saving; verify the launcher and n8n runtime configuration before running, because n8n retention behavior has not been re-tested with an actual grant payload.

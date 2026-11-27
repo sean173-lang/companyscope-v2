@@ -1,0 +1,241 @@
+import json
+from pathlib import Path
+from runpy import run_path
+
+import httpx
+import pytest
+
+_runner = run_path(Path(__file__).resolve().parents[1] / "scripts" / "run_tesco_e2e.py")
+DEFAULT_WEBHOOK = _runner["DEFAULT_WEBHOOK"]
+validate_webhook_url = _runner["validate_webhook_url"]
+load_supabase_config = _runner["load_supabase_config"]
+sign_in_for_access_token = _runner["sign_in_for_access_token"]
+verify_workspace = _runner["verify_workspace"]
+sanitize_response = _runner["sanitize_response"]
+issue_execution_grant = _runner["issue_execution_grant"]
+sanitized_evidence = _runner["sanitized_evidence"]
+safe_error_code = _runner["safe_error_code"]
+WORKSPACE_ID = _runner["WORKSPACE_ID"]
+
+
+def test_runner_accepts_local_n8n_test_webhook() -> None:
+    assert validate_webhook_url(DEFAULT_WEBHOOK) == DEFAULT_WEBHOOK
+
+
+def test_runner_accepts_remote_only_over_https() -> None:
+    url = "https://n8n.example.test/webhook/companyscope/round1/research"
+    assert validate_webhook_url(url) == url
+    with pytest.raises(ValueError):
+        validate_webhook_url("http://n8n.example.test/webhook/companyscope/round1/research")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1:5678/webhook-test/other/path",
+        "http://user:password@127.0.0.1:5678/webhook-test/companyscope/round1/research",
+        "http://127.0.0.1:5678/webhook-test/companyscope/round1/research?token=secret",
+    ],
+)
+def test_runner_rejects_unexpected_paths_and_credential_bearing_urls(url: str) -> None:
+    with pytest.raises(ValueError):
+        validate_webhook_url(url)
+
+
+def test_loads_supabase_url_and_publishable_key_from_frontend_env(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        'VITE_SUPABASE_URL="https://project.supabase.co"\n'
+        'VITE_SUPABASE_PUBLISHABLE_KEY="sb_publishable_public-value"\n'
+    )
+    assert load_supabase_config(env_file) == (
+        "https://project.supabase.co",
+        "sb_publishable_public-value",
+    )
+
+
+def test_rejects_service_role_key_from_frontend_env(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        'VITE_SUPABASE_URL="https://project.supabase.co"\n'
+        'VITE_SUPABASE_PUBLISHABLE_KEY="service_role_secret"\n'
+    )
+    with pytest.raises(ValueError):
+        load_supabase_config(env_file)
+
+
+def test_password_grant_sends_credentials_only_in_auth_request_body() -> None:
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["request"] = request
+        return httpx.Response(200, json={"access_token": "user-jwt-value"})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        token = sign_in_for_access_token(
+            client,
+            "https://project.supabase.co",
+            "sb_publishable_public-value",
+            "person@example.test",
+            "private-password",
+        )
+    request = captured["request"]
+    assert token == "user-jwt-value"
+    assert request.url.path == "/auth/v1/token"
+    assert request.url.params["grant_type"] == "password"
+    assert request.headers["apikey"] == "sb_publishable_public-value"
+    assert json.loads(request.content) == {
+        "email": "person@example.test",
+        "password": "private-password",
+    }
+    assert "private-password" not in str(request.url)
+    assert "user-jwt-value" not in str(request.url)
+
+
+def test_auth_failure_diagnostic_does_not_echo_response_or_credentials(capsys) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400,
+            json={
+                "error_description": "invalid login",
+                "password": "private-password",
+                "access_token": "secret-token",
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(RuntimeError, match="HTTP 400"):
+            sign_in_for_access_token(
+                client,
+                "https://project.supabase.co",
+                "sb_publishable_public-value",
+                "person@example.test",
+                "private-password",
+            )
+    assert "private-password" not in capsys.readouterr().out
+    assert "secret-token" not in capsys.readouterr().err
+
+
+def test_workspace_preflight_checks_only_fixed_workspace() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["authorization"] == "Bearer jwt-in-memory"
+        return httpx.Response(200, json=[{"id": WORKSPACE_ID, "name": "Research"}])
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        assert verify_workspace(client, "jwt-in-memory") is True
+    assert WORKSPACE_ID == "de730c5b-453d-4eae-8727-2ab0a8bf0c35"
+
+
+def test_n8n_receives_only_short_lived_execution_capability_not_user_jwt() -> None:
+    captured = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        if request.url.path.endswith("execution-grants"):
+            return httpx.Response(200, json={"execution_token": "g" * 48})
+        return httpx.Response(200, json={"accepted": True})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        capability = issue_execution_grant(client, "dummy-jwt")
+        webhook = "http://127.0.0.1:5678/webhook-test/companyscope/round1/research"
+        response = client.post(
+            webhook,
+            headers={"Content-Type": "application/json"},
+            json={"execution_token": capability},
+        )
+    assert response.status_code == 200
+    grant_request, webhook_request = captured
+    assert grant_request.url == "http://127.0.0.1:8011/api/v1/research/execution-grants"
+    assert grant_request.headers["authorization"] == "Bearer dummy-jwt"
+    assert "authorization" not in webhook_request.headers
+    assert json.loads(webhook_request.content) == {"execution_token": capability}
+    assert "dummy-jwt" not in capability
+
+
+def test_workflow_forwards_capability_without_authorization_header() -> None:
+    workflow = json.loads(
+        (Path(__file__).resolve().parents[2] / "n8n" / "workflow.json").read_text()
+    )
+    request_node = next(
+        node for node in workflow["nodes"] if node["type"] == "n8n-nodes-base.httpRequest"
+    )
+    assert request_node["parameters"]["url"].endswith("/research/execute")
+    headers = request_node["parameters"]["headerParameters"]["parameters"]
+    assert all(header["name"].lower() != "authorization" for header in headers)
+    assert "execution_token" in request_node["parameters"]["jsonBody"]
+    code_node = next(node for node in workflow["nodes"] if node["type"] == "n8n-nodes-base.code")
+    assert "Authorization" not in code_node["parameters"]["jsCode"]
+
+
+def test_response_sanitizer_redacts_tokens_and_sensitive_fields() -> None:
+    result = sanitize_response(
+        {"access_token": "jwt-in-memory", "refresh_token": "refresh", "note": "echo jwt-in-memory"},
+        "jwt-in-memory",
+    )
+    assert result == {
+        "access_token": "[REDACTED]",
+        "refresh_token": "[REDACTED]",
+        "note": "echo [REDACTED]",
+    }
+
+
+def test_execution_evidence_contains_only_sanitized_factual_fields() -> None:
+    evidence = sanitized_evidence(
+        {
+            "company_id": "company-id",
+            "research_run_id": "run-id",
+            "snapshot_id": "snapshot-id",
+            "report_id": "report-id",
+            "report_version": 1,
+            "sources": [
+                {"canonical_url": "https://example.test/record", "publisher": "example.test"}
+            ],
+            "findings": [{"verification_state": "supported"}, {"verification_state": "unverified"}],
+            "usage": [{"provider": "openai", "estimated_cost": None}],
+            "summary": "Do not copy report body into evidence.",
+            "langsmith_trace_submitted": True,
+            "langsmith_trace_id": "trace-id",
+            "human_review_required": True,
+            "legal_reliance_permitted": False,
+        },
+        {
+            "verified": True,
+            "workspace_id": WORKSPACE_ID,
+            "research_run_id": "run-id",
+            "counts": {"company": 1, "finding": 2, "source": 1, "report": 1},
+            "usage": [
+                {"provider": "openai", "operation": "structured_analysis", "succeeded": True}
+            ],
+        },
+    )
+    serialized = json.dumps(evidence)
+    assert evidence["execution_status"] == "verified"
+    assert evidence["verification_state_counts"] == {"supported": 1, "unverified": 1}
+    assert evidence["langsmith_trace_verified"] is True
+    assert "Do not copy report body" not in serialized
+    assert "access_token" not in serialized
+
+
+def test_safe_error_code_only_returns_bounded_code_and_not_response_message() -> None:
+    response = httpx.Response(
+        502,
+        json={
+            "error": {
+                "code": "authentication_failed",
+                "message": "Provider response included sensitive diagnostic data",
+            }
+        },
+    )
+    assert safe_error_code(response) == "authentication_failed"
+    assert "sensitive diagnostic" not in repr(safe_error_code(response))
+
+
+def test_n8n_disables_all_execution_data_saving() -> None:
+    workflow = json.loads(
+        (Path(__file__).resolve().parents[2] / "n8n" / "workflow.json").read_text()
+    )
+    settings = workflow["settings"]
+    assert settings["saveDataErrorExecution"] == "none"
+    assert settings["saveDataSuccessExecution"] == "none"
+    assert settings["saveManualExecutions"] is False
+    assert settings["saveExecutionProgress"] is False

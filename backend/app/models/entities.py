@@ -100,6 +100,35 @@ class WorkspaceMember(TimestampMixin, Base):
     workspace: Mapped[Workspace] = relationship(back_populates="members")
 
 
+class ResearchExecutionGrant(Base):
+    """Short-lived, single-use capability issued after authenticated workspace checks."""
+
+    __tablename__ = "research_execution_grants"
+    __table_args__ = (
+        CheckConstraint("token_sha256 ~ '^[0-9a-f]{64}$'", name="token_sha256_valid"),
+        CheckConstraint("jurisdiction IN ('GB', 'DE')", name="jurisdiction_valid"),
+        CheckConstraint("length(trim(company_name)) BETWEEN 2 AND 200", name="company_name_valid"),
+        Index("ix_research_execution_grants_expiry", "expires_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
+    auth_user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    token_sha256: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    company_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    jurisdiction: Mapped[str] = mapped_column(String(2), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
 class Company(TimestampMixin, Base):
     __tablename__ = "companies"
     __table_args__ = (

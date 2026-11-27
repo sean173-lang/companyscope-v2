@@ -34,6 +34,21 @@ class CorporateResearchRequest(StrictModel):
         return value
 
 
+class ResearchExecutionGrantRequest(CorporateResearchRequest):
+    """Authenticated issuance request; explicit provider-cost confirmation is required."""
+
+
+class ResearchExecutionGrantResponse(StrictModel):
+    execution_token: str
+    expires_at: datetime
+
+
+class ResearchExecutionRequest(StrictModel):
+    """One-time opaque capability passed by n8n; it is not a Supabase JWT."""
+
+    execution_token: str = Field(min_length=40, max_length=128)
+
+
 class ResearchEvidenceRef(StrictModel):
     source_id: UUID
     canonical_url: str
@@ -84,6 +99,7 @@ class CorporateResearchResponse(StrictModel):
     findings: list[CorporateFindingResponse]
     usage: list[CorporateUsageResponse]
     langsmith_trace_submitted: bool
+    langsmith_trace_id: UUID | None = None
     human_review_required: Literal[True] = True
     legal_reliance_permitted: Literal[False] = False
     review_notice: str = (

@@ -1,15 +1,18 @@
 """Authenticated Round 1 research endpoint for n8n and trusted clients."""
 
 import hashlib
+import secrets
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select, text
+from sqlalchemy.orm import Session
 
 from app.api.dependencies import WorkspaceContext, get_workspace_context
 from app.core.config import Settings, get_settings
+from app.db.session import get_session
 from app.models import (
     ApiUsage,
     Company,
@@ -34,6 +37,9 @@ from app.schemas.research import (
     CorporateSourceResponse,
     CorporateUsageResponse,
     ResearchEvidenceRef,
+    ResearchExecutionGrantRequest,
+    ResearchExecutionGrantResponse,
+    ResearchExecutionRequest,
 )
 from app.services.corporate_research import (
     CorporateResearchMaterial,
@@ -47,6 +53,114 @@ research_router = APIRouter(prefix="/research", tags=["corporate research"])
 research_repository = ResearchRepository()
 snapshot_repository = SnapshotRepository()
 report_repository = ReportRepository()
+
+
+@research_router.post("/execution-grants", response_model=ResearchExecutionGrantResponse)
+def issue_research_execution_grant(
+    request: ResearchExecutionGrantRequest,
+    context: WorkspaceContext = Depends(get_workspace_context),
+) -> ResearchExecutionGrantResponse:
+    """Authorize one provider run and give n8n a short-lived, one-use capability."""
+    if request.confirm_external_request is not True:
+        raise HTTPException(status_code=400, detail="Explicit confirmation is required.")
+    raw_token = secrets.token_urlsafe(32)
+    expires_at = datetime.now(UTC) + timedelta(minutes=2)
+    token_hash = hashlib.sha256(raw_token.encode("ascii")).hexdigest()
+    try:
+        # Use INSERT without RETURNING: the runtime role intentionally has no
+        # SELECT privilege on capability rows.
+        context.session.execute(
+            text("""
+                INSERT INTO public.research_execution_grants
+                    (workspace_id, auth_user_id, token_sha256, company_name,
+                     jurisdiction, expires_at)
+                VALUES
+                    (:workspace_id, :auth_user_id, :token_sha256, :company_name,
+                     :jurisdiction, :expires_at)
+            """),
+            {
+                "workspace_id": context.workspace_id,
+                "auth_user_id": context.user_id,
+                "token_sha256": token_hash,
+                "company_name": request.company_name,
+                "jurisdiction": request.jurisdiction,
+                "expires_at": expires_at,
+            },
+        )
+        context.session.commit()
+    except Exception as exc:
+        context.session.rollback()
+        raise HTTPException(
+            status_code=503, detail="Execution authorization could not be issued."
+        ) from exc
+    return ResearchExecutionGrantResponse(execution_token=raw_token, expires_at=expires_at)
+
+
+@research_router.post("/execute", response_model=CorporateResearchResponse)
+async def execute_authorized_research(
+    request: ResearchExecutionRequest,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> CorporateResearchResponse:
+    """Consume a one-use capability; the Supabase JWT never enters the n8n request."""
+    token_hash = hashlib.sha256(request.execution_token.encode("ascii")).hexdigest()
+    try:
+        grant = (
+            session.execute(
+                text("SELECT * FROM public.companyscope_consume_research_grant(:token_hash)"),
+                {"token_hash": token_hash},
+            )
+            .mappings()
+            .first()
+        )
+        # Commit consumption before checking anything else so every presented
+        # token is single-use even if its member or workspace was deactivated.
+        session.commit()
+    except Exception as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=503, detail="Execution authorization is unavailable."
+        ) from exc
+    if grant is None:
+        raise HTTPException(
+            status_code=401, detail="Execution authorization is invalid or expired."
+        )
+
+    user_id = uuid.UUID(str(grant["auth_user_id"]))
+    workspace_id = uuid.UUID(str(grant["workspace_id"]))
+    try:
+        session.execute(
+            text("SELECT set_config('companyscope.user_id', :user_id, true)"),
+            {"user_id": str(user_id)},
+        )
+        active = session.scalar(
+            select(WorkspaceMember.id)
+            .join(Workspace, Workspace.id == WorkspaceMember.workspace_id)
+            .where(
+                WorkspaceMember.workspace_id == workspace_id,
+                WorkspaceMember.auth_user_id == user_id,
+                WorkspaceMember.is_active.is_(True),
+                Workspace.is_active.is_(True),
+            )
+        )
+    except Exception as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=503, detail="Workspace authorization could not be checked."
+        ) from exc
+    if active is None:
+        session.rollback()
+        raise HTTPException(status_code=403, detail="Workspace access is no longer available.")
+    context = WorkspaceContext(user_id=user_id, workspace_id=workspace_id, session=session)
+    return await run_corporate_research(
+        CorporateResearchRequest(
+            company_name=grant["company_name"],
+            jurisdiction=grant["jurisdiction"],
+            confirm_external_request=True,
+        ),
+        context,
+        settings,
+    )
 
 
 def _usage_row(workspace_id: uuid.UUID, run_id: uuid.UUID | None, event: UsageEvent) -> ApiUsage:
@@ -382,4 +496,5 @@ async def run_corporate_research(
             for event in material.usage_events
         ],
         langsmith_trace_submitted=material.trace_submitted,
+        langsmith_trace_id=material.trace_id,
     )

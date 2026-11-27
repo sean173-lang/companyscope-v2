@@ -103,6 +103,7 @@ class CorporateResearchMaterial:
     summary: str
     usage_events: list[UsageEvent]
     trace_submitted: bool
+    trace_id: uuid.UUID | None
     started_at: datetime
     finished_at: datetime
 
@@ -269,6 +270,11 @@ async def _json_request(
             if response.status_code >= 500
             else "provider_request_rejected"
         )
+        event_error_code = (
+            f"authentication_failed_{response.status_code}"
+            if error_code == "authentication_failed"
+            else error_code
+        )
         event = _event(
             provider,
             operation,
@@ -276,10 +282,18 @@ async def _json_request(
             succeeded=False,
             usage_unit=usage_unit,
             usage_quantity=usage_quantity,
-            error_code=error_code,
+            error_code=event_error_code,
         )
         status = 429 if response.status_code == 429 else 502
-        raise ResearchExecutionError(status, error_code, [event])
+        # Keep persisted usage classification normalized, but identify the provider
+        # in the sanitized API error so operators can diagnose auth failures without
+        # exposing the upstream response body.
+        public_error_code = (
+            f"{provider}_{event_error_code}"
+            if error_code == "authentication_failed"
+            else error_code
+        )
+        raise ResearchExecutionError(status, public_error_code, [event])
     try:
         result = response.json()
     except ValueError as exc:
@@ -325,13 +339,15 @@ async def _registry_research(
         if jurisdiction == "GB":
             if settings.companies_house_api_key is None:
                 raise ResearchExecutionError(503, "registry_provider_not_configured")
+            key = settings.companies_house_api_key.get_secret_value()
+            authorization = "Basic " + base64.b64encode(f"{key}:".encode()).decode("ascii")
             search, search_event = await _json_request(
                 client,
                 provider="companies_house",
                 operation="company_search",
                 method="GET",
                 url="https://api.company-information.service.gov.uk/search/companies",
-                headers={},
+                headers={"Authorization": authorization},
                 params={"q": company_name, "items_per_page": "5"},
             )
             events.append(search_event)
@@ -352,7 +368,6 @@ async def _registry_research(
             company_number = str(exact[0].get("company_number", "")).strip()
             if not re.fullmatch(r"[A-Za-z0-9]{1,16}", company_number):
                 raise ResearchExecutionError(502, "invalid_registry_record", events)
-            key = settings.companies_house_api_key.get_secret_value()
             try:
                 profile, profile_event = await _json_request(
                     client,
@@ -360,9 +375,7 @@ async def _registry_research(
                     operation="company_profile",
                     method="GET",
                     url=f"https://api.company-information.service.gov.uk/company/{company_number}",
-                    headers={
-                        "Authorization": "Basic " + base64.b64encode(f"{key}:".encode()).decode()
-                    },
+                    headers={"Authorization": authorization},
                 )
             except ResearchExecutionError as exc:
                 raise ResearchExecutionError(
@@ -753,8 +766,10 @@ async def _finish_trace(
                 "metadata": {"duration_seconds": (datetime.now(UTC) - started_at).total_seconds()}
             },
         )
+        stored_run = await client.read_run(trace_id)
+        verified = stored_run.id == trace_id and stored_run.end_time is not None
         await client.aclose()
-        return True
+        return verified
     except Exception:
         try:
             await client.aclose()
@@ -801,6 +816,7 @@ async def execute_corporate_research(
             summary=summary,
             usage_events=events,
             trace_submitted=trace_submitted,
+            trace_id=trace_id if trace_submitted else None,
             started_at=execution_started_at,
             finished_at=datetime.now(UTC),
         )

@@ -21,7 +21,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const request = $json.body ?? $json;\nconst headers = $json.headers ?? {};\nconst companyName = typeof request.company_name === 'string' ? request.company_name.trim() : '';\nconst jurisdiction = typeof request.jurisdiction === 'string' ? request.jurisdiction.trim().toUpperCase() : '';\nconst authorization = headers.authorization ?? headers.Authorization ?? '';\nconst workspaceId = headers['x-workspace-id'] ?? headers['X-Workspace-ID'] ?? '';\nconst uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;\nif (companyName.length < 2 || companyName.length > 200) throw new Error('company_name must contain 2 to 200 characters');\nif (!['GB', 'UK', 'GBR', 'DE', 'DEU'].includes(jurisdiction)) throw new Error('jurisdiction must be GB/UK or DE');\nif (request.confirm_external_request !== true) throw new Error('confirm_external_request must be true before provider calls');\nif (!/^Bearer\\s+\\S+$/i.test(authorization)) throw new Error('A Supabase user access token is required');\nif (!uuidPattern.test(workspaceId)) throw new Error('A valid X-Workspace-ID header is required');\nreturn { json: { company_name: companyName, jurisdiction, workspace_id: workspaceId, confirm_external_request: true } };"
+        "jsCode": "const request = $json.body ?? $json;\nconst executionToken = typeof request.execution_token === 'string' ? request.execution_token : '';\nif (executionToken.length < 40 || executionToken.length > 128) throw new Error('A valid one-time execution authorization is required');\nreturn { json: { execution_token: executionToken } };"
       },
       "id": "f726ea9b-7263-4b78-ae38-a2369c414008",
       "name": "Validate Research Request",
@@ -35,18 +35,10 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "http://127.0.0.1:8000/api/v1/research",
+        "url": "http://127.0.0.1:8011/api/v1/research/execute",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            {
-              "name": "Authorization",
-              "value": "={{ $('Corporate Research Webhook').first().json.headers.authorization || $('Corporate Research Webhook').first().json.headers.Authorization }}"
-            },
-            {
-              "name": "X-Workspace-ID",
-              "value": "={{ $json.workspace_id }}"
-            },
             {
               "name": "Content-Type",
               "value": "application/json"
@@ -55,7 +47,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ { company_name: $json.company_name, jurisdiction: $json.jurisdiction, confirm_external_request: $json.confirm_external_request } }}",
+        "jsonBody": "={{ { execution_token: $json.execution_token } }}",
         "options": {
           "response": {
             "response": {
@@ -67,7 +59,7 @@
         }
       },
       "id": "97b613bb-b133-480d-bc3e-b5c0d745189c",
-      "name": "Run Authenticated FastAPI Research",
+      "name": "Run One-Time Authorized FastAPI Research",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [

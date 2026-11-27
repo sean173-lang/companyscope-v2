@@ -5,7 +5,7 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
 from app.core.config import Settings
 from app.main import app
@@ -14,9 +14,11 @@ from app.services.corporate_research import (
     EvidenceMaterial,
     ModelFinding,
     ResearchExecutionError,
+    UsageEvent,
     _analysis_schema,
     _json_request,
     _normal_name,
+    _registry_research,
     _safe_url,
     classify_model_findings,
     execute_corporate_research,
@@ -109,6 +111,35 @@ def test_registry_name_normalization_preserves_unicode_identity() -> None:
     assert _normal_name("Müller GmbH") != _normal_name("Muller GmbH")
 
 
+def test_companies_house_auth_header_is_sent_on_search_and_profile(monkeypatch) -> None:
+    calls = []
+
+    async def fake_json_request(_client, *, operation, headers, **_kwargs):
+        calls.append((operation, headers))
+        event = UsageEvent(
+            provider="companies_house",
+            operation=operation,
+            succeeded=True,
+            latency_ms=1,
+        )
+        if operation == "company_search":
+            return {"items": [{"title": "Tesco PLC", "company_number": "00445790"}]}, event
+        return {
+            "company_name": "Tesco PLC",
+            "company_status": "active",
+            "type": "ltd",
+            "date_of_creation": "1919-11-27",
+        }, event
+
+    monkeypatch.setattr("app.services.corporate_research._json_request", fake_json_request)
+    settings = Settings(_env_file=None, companies_house_api_key=SecretStr("synthetic-key"))
+    asyncio.run(_registry_research("Tesco PLC", "GB", settings))
+
+    expected = "Basic c3ludGhldGljLWtleTo="
+    assert [operation for operation, _ in calls] == ["company_search", "company_profile"]
+    assert all(headers.get("Authorization") == expected for _, headers in calls)
+
+
 def test_request_requires_strict_explicit_external_request_flag() -> None:
     request = CorporateResearchRequest(
         company_name="Example Ltd", jurisdiction="UK", confirm_external_request=True
@@ -157,6 +188,36 @@ def test_rate_limit_classification_records_usage_without_returning_provider_body
     assert "secret diagnostic" not in repr(captured.value)
 
 
+def test_provider_authentication_failure_is_classified_and_records_provider() -> None:
+    class FakeClient:
+        async def request(self, *_args, **_kwargs):
+            return httpx.Response(
+                403,
+                json={"error": "provider returned a sensitive authentication diagnostic"},
+            )
+
+    with pytest.raises(ResearchExecutionError) as captured:
+        asyncio.run(
+            _json_request(
+                FakeClient(),
+                provider="companies_house",
+                operation="company_search",
+                method="GET",
+                url="https://provider.example/search",
+                headers={},
+            )
+        )
+
+    error = captured.value
+    assert error.status_code == 502
+    assert error.error_code == "companies_house_authentication_failed_403"
+    assert len(error.usage_events) == 1
+    assert error.usage_events[0].provider == "companies_house"
+    assert error.usage_events[0].operation == "company_search"
+    assert error.usage_events[0].error_code == "authentication_failed_403"
+    assert "sensitive authentication diagnostic" not in repr(error)
+
+
 def test_missing_providers_fail_before_external_execution_or_trace(monkeypatch) -> None:
     async def unexpected_trace(*_args, **_kwargs):
         raise AssertionError("trace creation must wait until provider preflight succeeds")
@@ -180,19 +241,22 @@ def test_research_endpoint_rejects_anonymous_access() -> None:
     assert response.status_code == 401
 
 
-def test_n8n_workflow_forwards_jwt_to_protected_fastapi_without_provider_credentials() -> None:
+def test_n8n_workflow_forwards_one_time_capability_without_user_jwt_or_provider_credentials() -> (
+    None
+):
     root = Path(__file__).resolve().parents[2]
     workflow = json.loads((root / "n8n" / "workflow.json").read_text())
     nodes = {node["name"]: node for node in workflow["nodes"]}
-    request_node = nodes["Run Authenticated FastAPI Research"]
+    request_node = nodes["Run One-Time Authorized FastAPI Research"]
     serialized = json.dumps(workflow)
 
     assert workflow["active"] is False
     assert 'saveDataSuccessExecution": "none' in serialized
-    assert request_node["parameters"]["url"].endswith("/api/v1/research")
-    assert "authorization" in str(request_node["parameters"]["headerParameters"]).lower()
+    assert request_node["parameters"]["url"] == "http://127.0.0.1:8011/api/v1/research/execute"
+    assert "authorization" not in str(request_node["parameters"]["headerParameters"]).lower()
     assert request_node["parameters"]["options"]["response"]["response"]["neverError"] is False
-    assert "company_name" in serialized and "confirm_external_request" in serialized
+    assert "execution_token" in serialized
+    assert "company_name" not in serialized and "confirm_external_request" not in serialized
     assert all(
         secret_name not in serialized
         for secret_name in (

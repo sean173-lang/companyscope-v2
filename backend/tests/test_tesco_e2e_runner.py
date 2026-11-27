@@ -20,8 +20,9 @@ safe_error_code = _runner["safe_error_code"]
 WORKSPACE_ID = _runner["WORKSPACE_ID"]
 
 
-def test_runner_accepts_local_n8n_test_webhook() -> None:
+def test_runner_uses_local_production_webhook_to_avoid_manual_execution_retention() -> None:
     assert validate_webhook_url(DEFAULT_WEBHOOK) == DEFAULT_WEBHOOK
+    assert "/webhook-test/" not in DEFAULT_WEBHOOK
 
 
 def test_runner_accepts_remote_only_over_https() -> None:
@@ -34,9 +35,10 @@ def test_runner_accepts_remote_only_over_https() -> None:
 @pytest.mark.parametrize(
     "url",
     [
+        "http://127.0.0.1:5678/webhook-test/companyscope/round1/research",
         "http://127.0.0.1:5678/webhook-test/other/path",
-        "http://user:password@127.0.0.1:5678/webhook-test/companyscope/round1/research",
-        "http://127.0.0.1:5678/webhook-test/companyscope/round1/research?token=secret",
+        "http://user:password@127.0.0.1:5678/webhook/companyscope/round1/research",
+        "http://127.0.0.1:5678/webhook/companyscope/round1/research?token=secret",
     ],
 )
 def test_runner_rejects_unexpected_paths_and_credential_bearing_urls(url: str) -> None:
@@ -139,7 +141,7 @@ def test_n8n_receives_only_short_lived_execution_capability_not_user_jwt() -> No
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         capability = issue_execution_grant(client, "dummy-jwt")
-        webhook = "http://127.0.0.1:5678/webhook-test/companyscope/round1/research"
+        webhook = "http://127.0.0.1:5678/webhook/companyscope/round1/research"
         response = client.post(
             webhook,
             headers={"Content-Type": "application/json"},

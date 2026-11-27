@@ -1,12 +1,16 @@
 """Authenticated Round 1 research endpoint for n8n and trusted clients."""
 
+import asyncio
 import hashlib
+import json
 import secrets
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
@@ -43,6 +47,7 @@ from app.schemas.research import (
 )
 from app.services.corporate_research import (
     CorporateResearchMaterial,
+    ProgressCallback,
     ResearchExecutionError,
     UsageEvent,
     execute_corporate_research,
@@ -370,11 +375,11 @@ def _persist_research(
     return company, run, snapshot, report, source_rows, findings
 
 
-@research_router.post("", response_model=CorporateResearchResponse)
 async def run_corporate_research(
     request: CorporateResearchRequest,
-    context: WorkspaceContext = Depends(get_workspace_context),
-    settings: Settings = Depends(get_settings),
+    context: WorkspaceContext,
+    settings: Settings,
+    progress_callback: ProgressCallback | None = None,
 ) -> CorporateResearchResponse:
     if request.confirm_external_request is not True:
         raise HTTPException(
@@ -392,7 +397,10 @@ async def run_corporate_research(
         ) from exc
     try:
         material = await execute_corporate_research(
-            request.company_name, request.jurisdiction, settings
+            request.company_name,
+            request.jurisdiction,
+            settings,
+            progress_callback=progress_callback,
         )
     except ResearchExecutionError as exc:
         try:
@@ -424,6 +432,8 @@ async def run_corporate_research(
         ) from exc
 
     try:
+        if progress_callback:
+            progress_callback("stage", {"stage": "persistence", "state": "running"})
         company, run, snapshot, report, source_rows, findings = _persist_research(context, material)
         context.session.commit()
     except Exception as exc:
@@ -440,6 +450,8 @@ async def run_corporate_research(
             status_code=503,
             detail="Research completed but its results could not be saved.",
         ) from exc
+    if progress_callback:
+        progress_callback("stage", {"stage": "persistence", "state": "completed"})
 
     finding_responses = [
         CorporateFindingResponse(
@@ -497,4 +509,68 @@ async def run_corporate_research(
         ],
         langsmith_trace_submitted=material.trace_submitted,
         langsmith_trace_id=material.trace_id,
+    )
+
+
+@research_router.post("", response_model=CorporateResearchResponse)
+async def run_corporate_research_endpoint(
+    request: CorporateResearchRequest,
+    context: WorkspaceContext = Depends(get_workspace_context),
+    settings: Settings = Depends(get_settings),
+) -> CorporateResearchResponse:
+    return await run_corporate_research(request, context, settings)
+
+
+@research_router.post("/stream")
+async def stream_corporate_research(
+    request: CorporateResearchRequest,
+    context: WorkspaceContext = Depends(get_workspace_context),
+    settings: Settings = Depends(get_settings),
+) -> StreamingResponse:
+    """Stream stage events emitted by the real research and persistence stages."""
+    if request.confirm_external_request is not True:
+        raise HTTPException(
+            status_code=400,
+            detail="Explicit confirmation is required before external provider requests.",
+        )
+
+    async def event_stream():
+        queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
+
+        def publish(event_name: str, payload: dict[str, Any]) -> None:
+            queue.put_nowait((event_name, payload))
+
+        async def execute() -> None:
+            try:
+                result = await run_corporate_research(
+                    request, context, settings, progress_callback=publish
+                )
+                publish("result", result.model_dump(mode="json"))
+            except HTTPException as exc:
+                publish(
+                    "error",
+                    {"status": exc.status_code, "message": str(exc.detail)},
+                )
+            except Exception:
+                publish("error", {"status": 500, "message": "Research could not be completed."})
+            finally:
+                queue.put_nowait(None)
+
+        task = asyncio.create_task(execute())
+        try:
+            while True:
+                item = await queue.get()
+                if item is None:
+                    break
+                event_name, payload = item
+                yield f"event: {event_name}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+        finally:
+            # A disconnected browser does not cancel an already authorized provider run.
+            if not task.done():
+                task.add_done_callback(lambda finished: finished.exception())
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )

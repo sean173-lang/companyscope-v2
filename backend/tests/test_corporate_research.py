@@ -15,6 +15,7 @@ from app.main import app
 from app.schemas.research import CorporateResearchRequest
 from app.services.corporate_research import (
     EvidenceMaterial,
+    ModelAnalysis,
     ModelFinding,
     ResearchExecutionError,
     UsageEvent,
@@ -158,11 +159,36 @@ def test_request_requires_strict_explicit_external_request_flag() -> None:
 
 def test_openai_schema_uses_supported_strict_json_schema_subset() -> None:
     schema = _analysis_schema()
-    serialized = json.dumps(schema)
-    for unsupported in ('"minimum"', '"maximum"', '"minLength"', '"maxLength"', '"maxItems"'):
-        assert unsupported not in serialized
-    assert schema["additionalProperties"] is False
+
+    def check_object(node: dict) -> None:
+        assert node["additionalProperties"] is False
+        assert set(node["required"]) == set(node["properties"])
+        for value in node["properties"].values():
+            check_schema(value)
+
+    def check_schema(node: dict) -> None:
+        allowed = {"type", "enum", "properties", "required", "additionalProperties", "items"}
+        assert set(node) <= allowed
+        node_type = node["type"]
+        if isinstance(node_type, list):
+            assert len(node_type) == 2 and "null" in node_type
+            supported = {"string", "number", "integer", "boolean", "object", "array"}
+            assert all(item in supported for item in node_type if item != "null")
+        elif node_type == "object":
+            check_object(node)
+        elif node_type == "array":
+            check_schema(node["items"])
+
+    check_object(schema)
     assert set(schema["required"]) == {"summary", "findings"}
+
+
+def test_openai_research_model_is_configurable_and_defaults_to_available_model() -> None:
+    assert Settings(_env_file=None).openai_research_model == "gpt-4o-mini"
+    assert (
+        Settings(_env_file=None, openai_research_model="model-from-env").openai_research_model
+        == "model-from-env"
+    )
 
 
 def test_rate_limit_classification_records_usage_without_returning_provider_body() -> None:
@@ -301,6 +327,63 @@ def test_missing_providers_fail_before_external_execution_or_trace(monkeypatch) 
         asyncio.run(execute_corporate_research("Example Limited", "GB", Settings(_env_file=None)))
     assert captured.value.error_code == "required_provider_not_configured"
     assert captured.value.usage_events == []
+
+
+def test_corporate_research_emits_stage_events_only_as_stages_run(monkeypatch) -> None:
+    async def fake_start_trace(*_args, **_kwargs):
+        return None, None, datetime.now(UTC)
+
+    async def fake_finish_trace(*_args, **_kwargs):
+        return False
+
+    async def fake_registry(*_args, **_kwargs):
+        return (
+            {"name": "Synthetic Example Ltd", "jurisdiction": "GB", "register_id": "TEST-1"},
+            _source("https://registry.example/record", "Synthetic registry record."),
+            [UsageEvent("companies_house", "company_search", True, 1)],
+        )
+
+    async def fake_web(*_args, **_kwargs):
+        source = _source("https://news.example/item", "Synthetic public source material.")
+        usage = UsageEvent("tavily", "public_web_search", True, 1)
+        return [source], usage
+
+    async def fake_analysis(*_args, **_kwargs):
+        return ModelAnalysis(summary="Synthetic analysis summary.", findings=[]), UsageEvent(
+            "openai", "structured_analysis", True, 1
+        )
+
+    monkeypatch.setattr("app.services.corporate_research._start_trace", fake_start_trace)
+    monkeypatch.setattr("app.services.corporate_research._registry_research", fake_registry)
+    monkeypatch.setattr("app.services.corporate_research._web_research", fake_web)
+    monkeypatch.setattr("app.services.corporate_research._openai_analysis", fake_analysis)
+    monkeypatch.setattr("app.services.corporate_research._finish_trace", fake_finish_trace)
+    settings = Settings(
+        _env_file=None,
+        companies_house_api_key=SecretStr("synthetic"),
+        tavily_api_key=SecretStr("synthetic"),
+        openai_api_key=SecretStr("synthetic"),
+    )
+    events = []
+
+    result = asyncio.run(
+        execute_corporate_research(
+            "Synthetic Example Ltd",
+            "GB",
+            settings,
+            progress_callback=lambda *args: events.append(args),
+        )
+    )
+
+    assert result.company["register_id"] == "TEST-1"
+    assert [payload for event, payload in events if event == "stage"] == [
+        {"stage": "registry", "state": "running"},
+        {"stage": "registry", "state": "completed", "result_count": 1},
+        {"stage": "public_sources", "state": "running"},
+        {"stage": "public_sources", "state": "completed", "result_count": 1},
+        {"stage": "structured_analysis", "state": "running"},
+        {"stage": "structured_analysis", "state": "completed", "finding_count": 0},
+    ]
 
 
 def test_research_endpoint_rejects_anonymous_access() -> None:

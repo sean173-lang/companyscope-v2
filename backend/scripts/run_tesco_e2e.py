@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 import httpx
 from dotenv import dotenv_values
 
-DEFAULT_WEBHOOK = "http://127.0.0.1:5678/webhook-test/companyscope/round1/research"
+DEFAULT_WEBHOOK = "http://127.0.0.1:5678/webhook/companyscope/round1/research"
 SUPABASE_ENV_PATH = Path(__file__).resolve().parents[2] / "frontend" / ".env"
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 BACKEND_ENV_PATH = BACKEND_ROOT / ".env"
@@ -32,7 +32,6 @@ RESEARCH_BODY = {
     "confirm_external_request": True,
 }
 EXPECTED_WEBHOOK_PATHS = {
-    "/webhook-test/companyscope/round1/research",
     "/webhook/companyscope/round1/research",
 }
 
@@ -567,7 +566,7 @@ def main() -> int:
                 )
             except httpx.HTTPError:
                 print(
-                    "n8n research request failed; verify that the local test webhook is listening.",
+                    "n8n research request failed; verify that the production workflow is active.",
                     file=sys.stderr,
                 )
                 return 1

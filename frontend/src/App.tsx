@@ -1,30 +1,94 @@
-import { useCallback, useEffect, useState } from 'react'
-import { ArrowRight, Building2, Cable, Check, CircleAlert, Menu, Radio, ShieldCheck, X } from 'lucide-react'
+import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent } from 'react'
+import { ArrowRight, Building2, Cable, CircleAlert, Coins, LoaderCircle, LogOut, Menu, Radio, ShieldCheck, X } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
 import type { Session } from '@supabase/supabase-js'
-import IntegrationCenter from './components/IntegrationCenter'
+import { getWorkspaces, type WorkspaceOption } from './lib/integrations'
 import { supabase } from './lib/supabase'
+
+const CompanyWorkspace = lazy(() => import('./components/CompanyWorkspace'))
+const IntegrationCenter = lazy(() => import('./components/IntegrationCenter'))
+const UsageDashboard = lazy(() => import('./components/UsageDashboard'))
 
 type HealthState = 'loading' | 'online' | 'offline'
 type DatabaseState = 'loading' | 'connected' | 'unavailable' | 'not_configured' | 'unknown'
+type Page = 'overview' | 'companies' | 'usage' | 'integrations'
 
 const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8011/api/v1').replace(/\/$/, '')
+
+function SignInGate({ client }: { client: typeof supabase }) {
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const reducedMotion = useReducedMotion()
+
+  async function signIn(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!client || busy) return
+    setBusy(true)
+    setMessage('')
+    const { error } = await client.auth.signInWithPassword({ email: email.trim(), password })
+    setPassword('')
+    setBusy(false)
+    if (error) setMessage('Sign-in was unsuccessful. Check your details and try again.')
+  }
+
+  return <main className="auth-screen"><motion.section className="auth-card" initial={reducedMotion === false ? { opacity: 0, y: 12 } : false} animate={{ opacity: 1, y: 0 }}>
+    <div className="auth-brand"><span className="brand-mark"><span /></span>company<span>scope</span></div>
+    <span className="cs-kicker"><span className="cs-kicker-dot" /> PRIVATE WORKSPACE ACCESS</span>
+    <h1>Corporate intelligence,<br /><em>within your workspace.</em></h1>
+    {!client ? <div className="auth-notice" role="status"><CircleAlert size={16} /> Configure the Supabase project URL and public publishable key in frontend/.env. Provider credentials remain server-side.</div> : <form className="auth-form" onSubmit={signIn}>
+      <label htmlFor="signin-email">Work email</label><input id="signin-email" type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} />
+      <label htmlFor="signin-password">Password</label><input id="signin-password" type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} />
+      {message && <p className="auth-error" role="alert">{message}</p>}
+      <button className="cs-primary-button" disabled={busy}>{busy ? <LoaderCircle size={15} className="spin" /> : <ShieldCheck size={15} />}{busy ? 'Verifying session' : 'Sign in securely'}<ArrowRight size={14} /></button>
+      <p>Your signed Supabase session is validated by FastAPI for every workspace request.</p>
+    </form>}
+  </motion.section></main>
+}
 
 export default function App() {
   const [health, setHealth] = useState<HealthState>('loading')
   const [database, setDatabase] = useState<DatabaseState>('loading')
   const [checkedAt, setCheckedAt] = useState<Date | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
-  const [activePage, setActivePage] = useState<'overview' | 'integrations'>('overview')
+  const [activePage, setActivePage] = useState<Page>('overview')
   const [session, setSession] = useState<Session | null>(null)
-  const reducedMotion = useReducedMotion()
+  const [authLoading, setAuthLoading] = useState(true)
+  const [workspaces, setWorkspaces] = useState<WorkspaceOption[]>([])
+  const [workspaceId, setWorkspaceId] = useState('')
+  const [workspaceLoading, setWorkspaceLoading] = useState(false)
+  const [workspaceError, setWorkspaceError] = useState('')
 
   useEffect(() => {
-    if (!supabase) return
-    void supabase.auth.getSession().then(({ data }) => setSession(data.session))
+    if (!supabase) { setAuthLoading(false); return }
+    void supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session)
+      setAuthLoading(false)
+    }).catch(() => setAuthLoading(false))
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => setSession(nextSession))
     return () => subscription.unsubscribe()
   }, [])
+
+  useEffect(() => {
+    if (!session?.access_token) {
+      setWorkspaces([])
+      setWorkspaceId('')
+      setWorkspaceError('')
+      return
+    }
+    let active = true
+    setWorkspaceLoading(true)
+    void getWorkspaces(session.access_token).then((result) => {
+      if (!active) return
+      setWorkspaces(result)
+      setWorkspaceId((current) => result.some((workspace) => workspace.id === current) ? current : result.length === 1 ? result[0].id : '')
+      setWorkspaceError('')
+    }).catch((error: Error) => {
+      if (active) setWorkspaceError(error.message)
+    }).finally(() => { if (active) setWorkspaceLoading(false) })
+    return () => { active = false }
+  }, [session?.access_token])
 
   const checkHealth = useCallback(async (signal?: AbortSignal) => {
     const controller = new AbortController()
@@ -32,28 +96,15 @@ export default function App() {
     signal?.addEventListener('abort', abortFromParent, { once: true })
     const timeout = window.setTimeout(() => controller.abort(), 8_000)
     try {
-      const response = await fetch(`${apiBaseUrl}/health`, {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-        cache: 'no-store',
-        signal: controller.signal,
-      })
-      if (!response.ok) throw new Error(`Health request failed (${response.status})`)
+      const response = await fetch(`${apiBaseUrl}/health`, { headers: { Accept: 'application/json' }, cache: 'no-store', signal: controller.signal })
+      if (!response.ok) throw new Error('Backend unavailable')
       const result: unknown = await response.json()
-      if (!result || typeof result !== 'object' || !('status' in result) || result.status !== 'ok') {
-        throw new Error('Unexpected health response')
-      }
+      if (!result || typeof result !== 'object' || !('status' in result) || result.status !== 'ok') throw new Error('Invalid health response')
       setHealth('online')
-      const reportedDatabase = 'database_status' in result ? result.database_status : undefined
-      setDatabase(
-        reportedDatabase === 'connected' || reportedDatabase === 'unavailable' || reportedDatabase === 'not_configured'
-          ? reportedDatabase
-          : 'unknown',
-      )
+      const reported = 'database_status' in result ? result.database_status : undefined
+      setDatabase(reported === 'connected' || reported === 'unavailable' || reported === 'not_configured' ? reported : 'unknown')
     } catch {
-      if (signal?.aborted) return
-      setHealth('offline')
-      setDatabase('unknown')
+      if (!signal?.aborted) { setHealth('offline'); setDatabase('unknown') }
     } finally {
       window.clearTimeout(timeout)
       signal?.removeEventListener('abort', abortFromParent)
@@ -65,113 +116,48 @@ export default function App() {
     const controller = new AbortController()
     void checkHealth(controller.signal)
     const interval = window.setInterval(() => void checkHealth(), 30_000)
-    return () => {
-      controller.abort()
-      window.clearInterval(interval)
-    }
+    return () => { controller.abort(); window.clearInterval(interval) }
   }, [checkHealth])
 
   useEffect(() => {
     if (!menuOpen) return
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMenuOpen(false)
-    }
-    window.addEventListener('keydown', closeOnEscape)
-    return () => window.removeEventListener('keydown', closeOnEscape)
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setMenuOpen(false) }
+    window.addEventListener('keydown', close)
+    return () => window.removeEventListener('keydown', close)
   }, [menuOpen])
 
-  const refresh = () => {
-    setHealth('loading')
-    setDatabase('loading')
-    void checkHealth()
-  }
+  const navigate = (page: Page) => { setActivePage(page); setMenuOpen(false) }
+  const currentWorkspace = workspaces.find((workspace) => workspace.id === workspaceId)
+  const greeting = new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 18 ? 'Good afternoon' : 'Good evening'
+  const navItems: { id: Page; label: string; icon: typeof Radio }[] = [
+    { id: 'overview', label: 'Overview', icon: Radio },
+    { id: 'companies', label: 'Companies', icon: Building2 },
+    { id: 'usage', label: 'Usage & costs', icon: Coins },
+    { id: 'integrations', label: 'Integrations', icon: Cable },
+  ]
 
-  const date = new Intl.DateTimeFormat('en-GB', {
-    weekday: 'long', day: '2-digit', month: 'long', year: 'numeric',
-  }).format(new Date()).toUpperCase()
-  const hour = new Date().getHours()
-  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
-  const animation = reducedMotion === false ? { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 } } : {}
+  if (authLoading) return <main className="auth-screen"><div className="cs-loading"><LoaderCircle size={16} className="spin" /> Restoring secure session…</div></main>
+  if (!session) return <SignInGate client={supabase} />
 
   return (
     <main className="app-shell" id="overview">
       <aside className={`sidebar${menuOpen ? ' sidebar-open' : ''}`} aria-label="Workspace navigation">
-        <a className="brand" href="#overview" onClick={() => setMenuOpen(false)} aria-label="CompanyScope overview">
-          <span className="brand-mark" aria-hidden="true"><span /></span>
-          <span>company<span className="brand-light">scope</span></span>
-        </a>
-        <div className="workspace-label">WORKSPACE</div>
-        <div className="workspace-picker"><span className="workspace-avatar">W</span><span>Your workspace</span><span className="chevron" aria-hidden="true">⌄</span></div>
-        <nav className="nav-list" id="mobile-navigation">
-          <a className={`nav-item${activePage === 'overview' ? ' active' : ''}`} href="#overview" aria-current={activePage === 'overview' ? 'page' : undefined} onClick={() => { setActivePage('overview'); setMenuOpen(false) }}><span className="nav-glyph"><Radio size={16} /></span>Overview</a>
-          <a className={`nav-item${activePage === 'overview' ? '' : ' active'}`} href="#companies" onClick={() => { setActivePage('overview'); setMenuOpen(false) }}><span className="nav-glyph"><Building2 size={16} /></span>Companies</a>
-          <a className={`nav-item${activePage === 'integrations' ? ' active' : ''}`} href="#integrations" aria-current={activePage === 'integrations' ? 'page' : undefined} onClick={(event) => { event.preventDefault(); setActivePage('integrations'); setMenuOpen(false) }}><span className="nav-glyph"><Cable size={16} /></span>Integrations</a>
-        </nav>
-        <div className="sidebar-bottom">
-          <div className="security-note"><ShieldCheck size={15} /><span>Local preview</span></div>
-          <div className="profile"><div className="profile-avatar">W</div><div><strong>Your workspace</strong><span>Local preview</span></div></div>
-        </div>
+        <a className="brand" href="#overview" onClick={() => navigate('overview')} aria-label="CompanyScope overview"><span className="brand-mark"><span /></span><span>company<span className="brand-light">scope</span></span></a>
+        <label className="workspace-label" htmlFor="workspace-select">WORKSPACE</label>
+        <div className="workspace-picker"><span className="workspace-avatar">{currentWorkspace?.name.slice(0, 1) || 'W'}</span><select id="workspace-select" value={workspaceId} disabled={workspaceLoading || workspaces.length === 0} onChange={(event) => setWorkspaceId(event.target.value)} aria-label="Select active workspace"><option value="">{workspaceLoading ? 'Loading workspaces…' : workspaces.length ? 'Choose workspace' : 'No workspace access'}</option>{workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}</select></div>
+        <nav className="nav-list" id="mobile-navigation" aria-label="Main navigation">{navItems.map(({ id, label, icon: Icon }) => <button type="button" key={id} className={`nav-item${activePage === id ? ' active' : ''}`} aria-current={activePage === id ? 'page' : undefined} onClick={() => navigate(id)}><span className="nav-glyph"><Icon size={16} /></span>{label}</button>)}</nav>
+        <div className="sidebar-bottom"><div className="security-note"><ShieldCheck size={15} /><span>Authenticated workspace access</span></div><div className="profile"><div className="profile-avatar">{session.user.email?.slice(0, 1).toUpperCase() || 'U'}</div><div className="profile-label"><strong>{session.user.email || 'Signed-in user'}</strong><span>{currentWorkspace?.name || 'Select a workspace'}</span></div><button className="profile-signout" aria-label="Sign out" title="Sign out" onClick={() => void supabase?.auth.signOut()}><LogOut size={14} /></button></div></div>
       </aside>
 
       <section className="main-panel">
-        <header className="topbar">
-          <div className="breadcrumbs"><span>Workspace</span><span className="slash">/</span><strong>{activePage === 'overview' ? 'Overview' : 'Integrations'}</strong></div>
-          <div className="top-actions">
-            <div className={`connection-pill ${health}`} role="status" aria-live="polite">
-              <span className="connection-dot" />
-              {health === 'loading' ? 'Connecting' : health === 'online' ? 'API connected' : 'API unavailable'}
-            </div>
-            <button className="mobile-menu" aria-label={menuOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={menuOpen} aria-controls="mobile-navigation" onClick={() => setMenuOpen((open) => !open)}>
-              {menuOpen ? <X size={18} /> : <Menu size={18} />}
-            </button>
-          </div>
-        </header>
-
-        {activePage === 'overview' ? <div className="content">
-          <motion.div className="welcome-row" {...animation} transition={reducedMotion === false ? { duration: 0.35 } : undefined}>
-            <div>
-              <div className="eyebrow"><span className="live-dot" />{date}</div>
-              <h1>{greeting}<span className="period">.</span></h1>
-              <p className="subtitle">A clearer view of the companies that matter.</p>
-            </div>
-            <span className="workspace-tag"><span /> LOCAL PREVIEW</span>
-          </motion.div>
-
-          <motion.section className="welcome-card" {...animation} transition={reducedMotion === false ? { delay: 0.06, duration: 0.4 } : undefined} aria-labelledby="welcome-title">
-            <div className="welcome-card-copy">
-              <span className="section-kicker">CORPORATE INTELLIGENCE</span>
-              <h2 id="welcome-title">Know what changed.<br /><em>Understand why it matters.</em></h2>
-              <p>CompanyScope brings evidence-backed company research and ongoing monitoring into one considered workspace.</p>
-            </div>
-            <div className="orbit-art" aria-hidden="true"><div className="orbit orbit-one" /><div className="orbit orbit-two" /><div className="orbit-core"><span className="brand-mark"><span /></span></div><i className="orbit-point point-one" /><i className="orbit-point point-two" /><i className="orbit-point point-three" /></div>
-            <div className="welcome-card-bottom"><span><ShieldCheck size={14} /> Evidence-first by design</span></div>
-          </motion.section>
-
-          <section className="company-section" id="companies" aria-labelledby="companies-title">
-            <div className="section-heading"><div><div className="section-kicker">YOUR PORTFOLIO</div><h2 id="companies-title">Companies</h2></div><span className="count-label">No companies yet</span></div>
-            <div className="empty-state">
-              <div className="empty-icon"><Building2 size={20} strokeWidth={1.5} /></div>
-              <h3>Your portfolio starts here</h3>
-              <p>Companies you choose to research and monitor will appear here, with source-backed profiles and a clear history of changes.</p>
-              <span className="empty-foot"><Check size={13} /> No sample data in this workspace</span>
-            </div>
-          </section>
-
-          <section className={`api-status-card ${health}`} aria-labelledby="api-status-title">
-            <div className="api-status-icon">{health === 'online' ? <Check size={16} /> : health === 'offline' ? <CircleAlert size={16} /> : <Radio size={16} />}</div>
-            <div className="api-status-copy">
-              <strong id="api-status-title">System status</strong>
-              <div className="service-statuses" role="status" aria-live="polite">
-                <span><i className={`service-dot ${health}`} />Backend API <b>{health === 'online' ? 'Connected' : health === 'offline' ? 'Unavailable' : 'Connecting'}</b></span>
-                <span><i className={`service-dot ${database}`} />Database <b>{database === 'not_configured' ? 'Not configured' : database === 'connected' ? 'Connected' : database === 'unavailable' ? 'Unavailable' : database === 'unknown' ? 'Unknown' : 'Checking'}</b></span>
-              </div>
-              <span>{health === 'online' ? 'Status comes from the live health endpoint.' : health === 'offline' ? 'Check that the backend is running, then try again.' : 'Checking the live health endpoint.'}{checkedAt ? ` Last checked ${checkedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : ''}</span>
-            </div>
-            {health === 'offline' && <button className="retry-button" onClick={refresh}>Retry <ArrowRight size={13} /></button>}
-          </section>
-
-          <footer>COMPANYSCOPE <span>·</span> CORPORATE INTELLIGENCE <span className="footer-right">{health === 'online' ? 'Connected to API' : health === 'offline' ? 'Waiting for API' : 'Checking connection'} <i className={health} /></span></footer>
-        </div> : <IntegrationCenter session={session} supabaseClient={supabase} />}
+        <header className="topbar"><div className="breadcrumbs"><span>{currentWorkspace?.name || 'Workspace'}</span><span className="slash">/</span><strong>{navItems.find((item) => item.id === activePage)?.label}</strong></div><div className="top-actions"><div className={`connection-pill ${health}`} role="status" aria-live="polite"><span className="connection-dot" />{health === 'loading' ? 'Connecting' : health === 'online' ? 'API connected' : 'API unavailable'}</div><button className="mobile-menu" aria-label={menuOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={menuOpen} aria-controls="mobile-navigation" onClick={() => setMenuOpen((open) => !open)}>{menuOpen ? <X size={18} /> : <Menu size={18} />}</button></div></header>
+        {workspaceError && <div className="workspace-error" role="alert"><CircleAlert size={15} />{workspaceError}<button onClick={() => void supabase?.auth.signOut()}>Sign out</button></div>}
+        {workspaces.length === 0 && !workspaceLoading && !workspaceError ? <div className="cs-workspace content"><div className="cs-empty-state"><div className="cs-empty-emblem"><ShieldCheck size={19} /></div><h2>No active workspace membership</h2><p>This authenticated user is not currently a member of an active CompanyScope workspace. Ask a workspace owner to provision access.</p></div></div> : !workspaceId ? <div className="cs-workspace content"><div className="cs-empty-state"><div className="cs-empty-emblem"><Building2 size={19} /></div><h2>Select a workspace</h2><p>Company profiles, reports and provider usage are isolated by workspace. Choose the workspace you are authorized to access.</p></div></div> : <Suspense fallback={<div className="cs-loading" role="status"><LoaderCircle size={16} className="spin" /> Loading workspace tools…</div>}>
+          {activePage === 'overview' && <><div className="cs-welcome content"><div><span className="cs-kicker"><span className="cs-kicker-dot" /> PRIVATE COMPANY INTELLIGENCE</span><h1>{greeting}<em>.</em></h1><p>Research the companies that matter, with evidence attached to every conclusion.</p></div><div className="cs-system-status"><span><i className={`service-dot ${health === 'online' ? 'online' : health}`} />Backend <b>{health === 'online' ? 'Connected' : health === 'offline' ? 'Unavailable' : 'Checking'}</b></span><span><i className={`service-dot ${database}`} />Database <b>{database === 'connected' ? 'Connected' : database === 'unavailable' ? 'Unavailable' : database === 'not_configured' ? 'Not configured' : database === 'unknown' ? 'Unknown' : 'Checking'}</b></span><small>{checkedAt ? `Checked ${checkedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Checking live health endpoint'}</small>{health === 'offline' && <button onClick={() => { setHealth('loading'); void checkHealth() }}>Retry <ArrowRight size={12} /></button>}</div></div><CompanyWorkspace token={session.access_token} workspaceId={workspaceId} mode="overview" /></>}
+          {activePage === 'companies' && <CompanyWorkspace token={session.access_token} workspaceId={workspaceId} mode="companies" onStartResearch={() => navigate('overview')} />}
+          {activePage === 'usage' && <UsageDashboard token={session.access_token} workspaceId={workspaceId} />}
+          {activePage === 'integrations' && <IntegrationCenter session={session} supabaseClient={supabase} selectedWorkspaceId={workspaceId} onWorkspaceChange={setWorkspaceId} />}
+        </Suspense>}
       </section>
       <button className="mobile-scrim" aria-label="Close navigation" tabIndex={menuOpen ? 0 : -1} onClick={() => setMenuOpen(false)} />
     </main>

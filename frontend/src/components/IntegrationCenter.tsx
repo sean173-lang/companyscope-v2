@@ -13,6 +13,8 @@ import {
 type IntegrationCenterProps = {
   session: Session | null
   supabaseClient: SupabaseClient | null
+  selectedWorkspaceId?: string
+  onWorkspaceChange?: (workspaceId: string) => void
 }
 
 const providerIcons = {
@@ -190,7 +192,7 @@ function ProviderCard({
   )
 }
 
-export default function IntegrationCenter({ session, supabaseClient }: IntegrationCenterProps) {
+export default function IntegrationCenter({ session, supabaseClient, selectedWorkspaceId, onWorkspaceChange }: IntegrationCenterProps) {
   const reducedMotion = useReducedMotion()
   const [workspaces, setWorkspaces] = useState<WorkspaceOption[]>([])
   const [workspaceId, setWorkspaceId] = useState('')
@@ -214,13 +216,26 @@ export default function IntegrationCenter({ session, supabaseClient }: Integrati
     void getWorkspaces(token).then((result) => {
       if (!active) return
       setWorkspaces(result)
-      setWorkspaceId((current) => result.some((workspace) => workspace.id === current) ? current : result.length === 1 ? result[0].id : '')
+      const next = result.some((workspace) => workspace.id === selectedWorkspaceId)
+        ? selectedWorkspaceId ?? ''
+        : result.length === 1 ? result[0].id : ''
+      setWorkspaceId(next)
+      if (next) onWorkspaceChange?.(next)
       setPageError('')
     }).catch((error: Error) => {
       if (active) setPageError(error.message)
     })
     return () => { active = false }
-  }, [token])
+  }, [token, selectedWorkspaceId, onWorkspaceChange])
+
+  useEffect(() => {
+    if (selectedWorkspaceId && selectedWorkspaceId !== workspaceId) setWorkspaceId(selectedWorkspaceId)
+  }, [selectedWorkspaceId, workspaceId])
+
+  function chooseWorkspace(id: string) {
+    setWorkspaceId(id)
+    onWorkspaceChange?.(id)
+  }
 
   useEffect(() => {
     if (!token || !workspaceId) {
@@ -285,7 +300,7 @@ export default function IntegrationCenter({ session, supabaseClient }: Integrati
       {workspaces.length > 0 && (
         <div className="integration-toolbar">
           <label htmlFor="integration-workspace">Workspace</label>
-          <select id="integration-workspace" value={workspaceId} onChange={(event) => setWorkspaceId(event.target.value)}>
+          <select id="integration-workspace" value={workspaceId} onChange={(event) => chooseWorkspace(event.target.value)}>
             <option value="" disabled>Select a workspace</option>
             {workspaces.map((workspace) => <option value={workspace.id} key={workspace.id}>{workspace.name}</option>)}
           </select>

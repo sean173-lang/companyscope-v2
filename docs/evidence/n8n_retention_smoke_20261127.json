@@ -8,6 +8,7 @@
   "current_and_published_workflow_retention_flags": "expected values verified",
   "workflow_count_before_and_after": 245,
   "credential_count_before_and_after": 9,
-  "dummy_grant_retained_in_latest_execution_data": true,
-  "result": "failed; runtime execution payload retention remains unresolved"
+  "execution_initially_soft_deleted": true,
+  "dummy_marker_after_hard_prune": "absent from all execution_data rows",
+  "result": "passed after the n8n hard-prune interval; execution data is transiently present until pruning"
 }

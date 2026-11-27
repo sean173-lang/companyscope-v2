@@ -1,0 +1,13 @@
+{
+  "test": "production webhook invalid-grant retention smoke",
+  "date": "2026-11-27",
+  "n8n_version": "2.49.8",
+  "webhook_response_http_status": 500,
+  "fastapi_grant_validation": "401 invalid grant; rejected before provider execution",
+  "provider_requests": 0,
+  "current_and_published_workflow_retention_flags": "expected values verified",
+  "workflow_count_before_and_after": 245,
+  "credential_count_before_and_after": 9,
+  "dummy_grant_retained_in_latest_execution_data": true,
+  "result": "failed; runtime execution payload retention remains unresolved"
+}

@@ -22,6 +22,11 @@ readonly NPM_BIN="$(command -v npm)"
 [[ -f "${PROFILE_DIR}/config" ]] || fail "Existing n8n config was not found; refusing to start a new profile."
 [[ -f "${PROFILE_DIR}/database.sqlite" ]] || fail "Existing n8n SQLite database was not found; refusing to select another profile."
 
+# Resolve the pinned package before asking to stop any currently running n8n.
+version="$("${NPM_BIN}" exec --yes --package="n8n@${N8N_VERSION}" -- n8n --version 2>/dev/null)" \
+  || fail "Could not resolve the pinned n8n package; the current process was left running."
+[[ "${version}" == "${N8N_VERSION}" ]] || fail "Resolved n8n version did not match the required pin."
+
 listener_pids() {
   lsof -nP -t -iTCP:"${N8N_PORT}" -sTCP:LISTEN 2>/dev/null | sort -u || true
 }
@@ -32,7 +37,11 @@ if [[ -n "${occupied_pids}" ]]; then
   for pid in ${occupied_pids}; do
     comm="$(ps -p "${pid}" -o comm= 2>/dev/null | xargs || true)"
     command_line="$(ps -p "${pid}" -o command= 2>/dev/null || true)"
+    # n8n can set the Node process title to "n8n start" after startup, so `comm`
+    # is not necessarily the original executable basename. Accept that exact
+    # n8n process title as well as the known CLI entrypoint paths below.
     if [[ "${comm##*/}" != "n8n" \
+      && "${comm##*/}" != "n8n start" \
       && "${command_line}" != *"/node_modules/n8n/bin/n8n"* \
       && "${command_line}" != *"/node_modules/.bin/n8n"* ]]; then
       fail "Port ${N8N_PORT} is occupied by a process that is not identifiable as n8n; no process was stopped."
@@ -60,11 +69,6 @@ export EXECUTIONS_DATA_SAVE_ON_ERROR="none"
 export EXECUTIONS_DATA_SAVE_ON_SUCCESS="none"
 export EXECUTIONS_DATA_SAVE_ON_PROGRESS="false"
 export EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS="false"
-
-# Confirm the pinned package resolves before starting it against the existing data.
-version="$("${NPM_BIN}" exec --yes --package="n8n@${N8N_VERSION}" -- n8n --version 2>/dev/null)" \
-  || fail "Could not resolve the pinned n8n package."
-[[ "${version}" == "${N8N_VERSION}" ]] || fail "Resolved n8n version did not match the required pin."
 
 # npm exec launches this shell with the configured environment. The shell verifies
 # the actual child environment, then exec replaces this PID with n8n so the same

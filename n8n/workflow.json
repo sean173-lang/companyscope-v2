@@ -1,0 +1,114 @@
+{
+  "name": "CompanyScope Round 1 Corporate Intelligence POC",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "companyscope/round1/research",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "c0e51f39-d1be-47ee-b015-3142c9bc1864",
+      "name": "Corporate Research Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        240,
+        300
+      ],
+      "webhookId": "60131c27-b7bb-4aeb-8fef-0f710052732b"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const request = $json.body ?? $json;\nconst headers = $json.headers ?? {};\nconst companyName = typeof request.company_name === 'string' ? request.company_name.trim() : '';\nconst jurisdiction = typeof request.jurisdiction === 'string' ? request.jurisdiction.trim().toUpperCase() : '';\nconst authorization = headers.authorization ?? headers.Authorization ?? '';\nconst workspaceId = headers['x-workspace-id'] ?? headers['X-Workspace-ID'] ?? '';\nconst uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;\nif (companyName.length < 2 || companyName.length > 200) throw new Error('company_name must contain 2 to 200 characters');\nif (!['GB', 'UK', 'GBR', 'DE', 'DEU'].includes(jurisdiction)) throw new Error('jurisdiction must be GB/UK or DE');\nif (request.confirm_external_request !== true) throw new Error('confirm_external_request must be true before provider calls');\nif (!/^Bearer\\s+\\S+$/i.test(authorization)) throw new Error('A Supabase user access token is required');\nif (!uuidPattern.test(workspaceId)) throw new Error('A valid X-Workspace-ID header is required');\nreturn { json: { company_name: companyName, jurisdiction, workspace_id: workspaceId, confirm_external_request: true } };"
+      },
+      "id": "f726ea9b-7263-4b78-ae38-a2369c414008",
+      "name": "Validate Research Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8000/api/v1/research",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ $('Corporate Research Webhook').first().json.headers.authorization || $('Corporate Research Webhook').first().json.headers.Authorization }}"
+            },
+            {
+              "name": "X-Workspace-ID",
+              "value": "={{ $json.workspace_id }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { company_name: $json.company_name, jurisdiction: $json.jurisdiction, confirm_external_request: $json.confirm_external_request } }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": false,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "id": "97b613bb-b133-480d-bc3e-b5c0d745189c",
+      "name": "Run Authenticated FastAPI Research",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        780,
+        300
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Corporate Research Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate Research Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Research Request": {
+      "main": [
+        [
+          {
+            "node": "Run Authenticated FastAPI Research",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  },
+  "versionId": "f8310daf-54ed-440c-a8e4-d983df83db47",
+  "tags": []
+}

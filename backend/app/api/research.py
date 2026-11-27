@@ -1,0 +1,385 @@
+"""Authenticated Round 1 research endpoint for n8n and trusted clients."""
+
+import hashlib
+import uuid
+from datetime import UTC, date, datetime
+from decimal import Decimal
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select, text
+
+from app.api.dependencies import WorkspaceContext, get_workspace_context
+from app.core.config import Settings, get_settings
+from app.models import (
+    ApiUsage,
+    Company,
+    CompanySnapshot,
+    CorporateChange,
+    Finding,
+    FindingSource,
+    Report,
+    ResearchRun,
+    Source,
+    Workspace,
+    WorkspaceMember,
+)
+from app.repositories.reports import ReportRepository
+from app.repositories.research import ResearchRepository
+from app.repositories.snapshots import SnapshotRepository
+from app.schemas.persistence import FindingCreate, ReportCreate
+from app.schemas.research import (
+    CorporateFindingResponse,
+    CorporateResearchRequest,
+    CorporateResearchResponse,
+    CorporateSourceResponse,
+    CorporateUsageResponse,
+    ResearchEvidenceRef,
+)
+from app.services.corporate_research import (
+    CorporateResearchMaterial,
+    ResearchExecutionError,
+    UsageEvent,
+    execute_corporate_research,
+)
+from app.services.snapshots import compare_snapshots, snapshot_fingerprint
+
+research_router = APIRouter(prefix="/research", tags=["corporate research"])
+research_repository = ResearchRepository()
+snapshot_repository = SnapshotRepository()
+report_repository = ReportRepository()
+
+
+def _usage_row(workspace_id: uuid.UUID, run_id: uuid.UUID | None, event: UsageEvent) -> ApiUsage:
+    return ApiUsage(
+        workspace_id=workspace_id,
+        research_run_id=run_id,
+        provider=event.provider,
+        operation=event.operation,
+        latency_ms=event.latency_ms,
+        succeeded=event.succeeded,
+        input_tokens=event.input_tokens,
+        output_tokens=event.output_tokens,
+        estimated_cost=event.estimated_cost,
+        usage_unit=event.usage_unit,
+        usage_quantity=event.usage_quantity,
+        error_code=event.error_code,
+    )
+
+
+def _persist_failed_usage(context: WorkspaceContext, events: list[UsageEvent]) -> None:
+    if not events:
+        return
+    for event in events:
+        context.session.add(_usage_row(context.workspace_id, None, event))
+    context.session.commit()
+
+
+def _restore_workspace_context(context: WorkspaceContext) -> bool:
+    """Re-establish transaction-local identity and recheck current membership."""
+    session = context.session
+    session.execute(
+        text("SELECT set_config('companyscope.user_id', :user_id, true)"),
+        {"user_id": str(context.user_id)},
+    )
+    member_id = session.scalar(
+        select(WorkspaceMember.id)
+        .join(Workspace, Workspace.id == WorkspaceMember.workspace_id)
+        .where(
+            WorkspaceMember.workspace_id == context.workspace_id,
+            WorkspaceMember.auth_user_id == context.user_id,
+            WorkspaceMember.is_active.is_(True),
+            Workspace.is_active.is_(True),
+        )
+    )
+    return member_id is not None
+
+
+def _company_payload(company: dict) -> dict:
+    raw_date = company.get("incorporation_date")
+    try:
+        incorporation_date = date.fromisoformat(raw_date) if isinstance(raw_date, str) else raw_date
+    except ValueError:
+        incorporation_date = None
+    return {
+        "jurisdiction": company["jurisdiction"],
+        "register_id": company["register_id"],
+        "name": company["name"],
+        "legal_form": company.get("legal_form"),
+        "status": company.get("status"),
+        "incorporation_date": incorporation_date,
+    }
+
+
+def _persist_research(
+    context: WorkspaceContext, material: CorporateResearchMaterial
+) -> tuple[Company, ResearchRun, CompanySnapshot, Report, list[Source], list[Finding]]:
+    session = context.session
+    data = _company_payload(material.company)
+    company = session.scalar(
+        select(Company).where(
+            Company.workspace_id == context.workspace_id,
+            Company.jurisdiction == data["jurisdiction"],
+            Company.register_id == data["register_id"],
+        )
+    )
+    if company is None:
+        company = Company(workspace_id=context.workspace_id, **data)
+        session.add(company)
+        session.flush()
+    else:
+        for field, value in data.items():
+            if field not in {"jurisdiction", "register_id"}:
+                setattr(company, field, value)
+        company.last_researched_at = datetime.now(UTC)
+        session.flush()
+
+    run = ResearchRun(
+        workspace_id=context.workspace_id,
+        company_id=company.id,
+        status="succeeded",
+        trigger="n8n",
+        started_at=material.started_at,
+        finished_at=material.finished_at,
+    )
+    session.add(run)
+    session.flush()
+
+    source_rows: list[Source] = []
+    source_ids: list[uuid.UUID] = []
+    for source in material.sources:
+        row = Source(
+            workspace_id=context.workspace_id,
+            research_run_id=run.id,
+            canonical_url=source.canonical_url,
+            title=source.title[:500],
+            publisher=source.publisher[:200],
+            source_type=source.source_type[:48],
+            retrieved_at=datetime.now(UTC),
+            published_at=source.published_at,
+            content_sha256=hashlib.sha256(source.excerpt.encode("utf-8")).hexdigest(),
+            retention_permitted=False,
+            raw_content=None,
+        )
+        session.add(row)
+        session.flush()
+        source_rows.append(row)
+        source_ids.append(row.id)
+
+    findings = []
+    for finding_data in material.findings:
+        referenced = finding_data["source_indexes"]
+        finding = research_repository.create_finding(
+            session,
+            context.workspace_id,
+            run.id,
+            FindingCreate(
+                claim=finding_data["claim"],
+                category=finding_data["category"],
+                verification_state=finding_data["verification_state"],
+                confidence=(
+                    Decimal(str(finding_data["confidence"]))
+                    if finding_data["confidence"] is not None
+                    else None
+                ),
+                reasoning=finding_data["reasoning"],
+                sources=[source_ids[index] for index in referenced],
+            ),
+        )
+        for index in referenced:
+            link = session.scalar(
+                select(FindingSource).where(
+                    FindingSource.workspace_id == context.workspace_id,
+                    FindingSource.finding_id == finding.id,
+                    FindingSource.source_id == source_ids[index],
+                )
+            )
+            if link is not None:
+                link.locator = f"quote-sha256:{finding_data['quote_hashes'][index]}"
+        findings.append(finding)
+
+    snapshot_data = {
+        "jurisdiction": data["jurisdiction"],
+        "register_id": data["register_id"],
+        "name": data["name"],
+        "legal_form": data["legal_form"],
+        "status": data["status"],
+        "incorporation_date": (
+            data["incorporation_date"].isoformat() if data["incorporation_date"] else None
+        ),
+        "source_urls": [source.canonical_url for source in material.sources],
+    }
+    snapshot_repository.lock_company(session, context.workspace_id, company.id)
+    previous = snapshot_repository.latest(context.session, context.workspace_id, company.id)
+    snapshot = snapshot_repository.create(
+        context.session,
+        workspace_id=context.workspace_id,
+        company_id=company.id,
+        data=snapshot_data,
+        content_sha256=snapshot_fingerprint(snapshot_data),
+        captured_at=datetime.now(UTC),
+        research_run_id=run.id,
+    )
+    if previous is not None:
+        for difference in compare_snapshots(previous.data, snapshot_data):
+            context.session.add(
+                CorporateChange(
+                    workspace_id=context.workspace_id,
+                    company_id=company.id,
+                    from_snapshot_id=previous.id,
+                    to_snapshot_id=snapshot.id,
+                    change_type=difference.change_type,
+                    summary=f"{difference.field_path} {difference.change_type}",
+                    details=difference.model_dump(mode="json"),
+                )
+            )
+
+    report_body = (
+        f"Preliminary AI-generated summary\n\n{material.summary}\n\n"
+        "Findings require qualified human verification before legal reliance."
+    )
+    report = report_repository.create(
+        session,
+        context.workspace_id,
+        ReportCreate(
+            company_id=company.id,
+            research_run_id=run.id,
+            report_type="round1_corporate_intelligence",
+            title=f"Corporate intelligence: {company.name}",
+            body=report_body,
+            finding_ids=[finding.id for finding in findings],
+        ),
+    )
+    for event in material.usage_events:
+        session.add(_usage_row(context.workspace_id, run.id, event))
+    company.last_researched_at = datetime.now(UTC)
+    session.flush()
+    return company, run, snapshot, report, source_rows, findings
+
+
+@research_router.post("", response_model=CorporateResearchResponse)
+async def run_corporate_research(
+    request: CorporateResearchRequest,
+    context: WorkspaceContext = Depends(get_workspace_context),
+    settings: Settings = Depends(get_settings),
+) -> CorporateResearchResponse:
+    if request.confirm_external_request is not True:
+        raise HTTPException(
+            status_code=400,
+            detail="Explicit confirmation is required before external provider requests.",
+        )
+    try:
+        # Release the authenticated membership-check transaction while providers run.
+        # Identity is restored and membership is checked again before any persistence.
+        context.session.commit()
+    except Exception as exc:
+        context.session.rollback()
+        raise HTTPException(
+            status_code=503, detail="The research request could not be initialized."
+        ) from exc
+    try:
+        material = await execute_corporate_research(
+            request.company_name, request.jurisdiction, settings
+        )
+    except ResearchExecutionError as exc:
+        try:
+            if _restore_workspace_context(context):
+                _persist_failed_usage(context, exc.usage_events)
+            else:
+                context.session.rollback()
+        except Exception:
+            context.session.rollback()
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=f"Corporate research was not completed ({exc.error_code}).",
+        ) from exc
+
+    try:
+        if not _restore_workspace_context(context):
+            context.session.rollback()
+            raise HTTPException(
+                status_code=403,
+                detail="Workspace access changed while the research request was running.",
+            )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        context.session.rollback()
+        raise HTTPException(
+            status_code=503,
+            detail="Workspace access could not be revalidated for this result.",
+        ) from exc
+
+    try:
+        company, run, snapshot, report, source_rows, findings = _persist_research(context, material)
+        context.session.commit()
+    except Exception as exc:
+        context.session.rollback()
+        # The current transaction's authenticated user context is cleared by rollback.
+        # Re-establish it and re-check active membership before recording provider usage.
+        try:
+            active = _restore_workspace_context(context)
+            if active:
+                _persist_failed_usage(context, material.usage_events)
+        except Exception:
+            context.session.rollback()
+        raise HTTPException(
+            status_code=503,
+            detail="Research completed but its results could not be saved.",
+        ) from exc
+
+    finding_responses = [
+        CorporateFindingResponse(
+            id=finding.id,
+            claim=finding.claim,
+            category=finding.category,
+            verification_state=finding.verification_state,
+            confidence=finding.confidence,
+            reasoning=finding.reasoning,
+            evidence=[
+                ResearchEvidenceRef(
+                    source_id=source_rows[index].id,
+                    canonical_url=source_rows[index].canonical_url,
+                    title=source_rows[index].title or source_rows[index].canonical_url,
+                    locator=f"quote-sha256:{finding_data['quote_hashes'][index]}",
+                )
+                for index in finding_data["source_indexes"]
+            ],
+        )
+        for finding, finding_data in zip(findings, material.findings, strict=True)
+    ]
+    return CorporateResearchResponse(
+        company_id=company.id,
+        research_run_id=run.id,
+        snapshot_id=snapshot.id,
+        report_id=report.id,
+        report_version=report.version,
+        summary=material.summary,
+        sources=[
+            CorporateSourceResponse(
+                id=source.id,
+                canonical_url=source.canonical_url,
+                title=source.title or source.canonical_url,
+                publisher=source.publisher,
+                source_type=source.source_type,
+                retrieved_at=source.retrieved_at,
+            )
+            for source in source_rows
+        ],
+        findings=finding_responses,
+        usage=[
+            CorporateUsageResponse(
+                provider=event.provider,
+                operation=event.operation,
+                succeeded=event.succeeded,
+                latency_ms=event.latency_ms,
+                usage_unit=event.usage_unit,
+                usage_quantity=event.usage_quantity,
+                input_tokens=event.input_tokens,
+                output_tokens=event.output_tokens,
+                estimated_cost=event.estimated_cost,
+                error_code=event.error_code,
+            )
+            for event in material.usage_events
+        ],
+        langsmith_trace_submitted=material.trace_submitted,
+    )

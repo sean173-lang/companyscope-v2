@@ -21,7 +21,9 @@ Revision `20261127_02` adds nullable estimated cost, usage unit/quantity, and sa
 
 All `/api/v1/integrations/*` endpoints require a signed Supabase user access token with the expected project issuer, `authenticated` audience and role, unexpired timestamp, and UUID subject. Only allowlisted `ES256`, `RS256`, and configured legacy `HS256` tokens are accepted. The server derives the subject from verified claims.
 
-Before any protected workspace query, FastAPI executes `set_config('companyscope.user_id', <verified subject>, true)` on that request's database transaction. It validates that the user is an active member of the requested workspace; the workspace header is a selector, never proof of authorization. Transaction-local state is cleared when the transaction ends. No company-data endpoints are exposed by this phase. Do not treat RLS as an operational tenant boundary until the JWT, workspace, negative-isolation tests have run against an isolated PostgreSQL database.
+Before any protected workspace query, FastAPI executes `set_config('companyscope.user_id', <verified subject>, true)` on that request's database transaction. It validates that the user is an active member of the requested workspace; the workspace header is a selector, never proof of authorization. Transaction-local state is cleared when the transaction ends. Phase 3A adds only a protected `POST /api/v1/research` endpoint that performs an explicitly confirmed research execution; it adds no anonymous company-data route. Do not treat RLS as an operational tenant boundary until the JWT, workspace, negative-isolation tests have run against an isolated PostgreSQL database.
+
+The Phase 3A research flow, n8n import/configuration, provider scope and human-review requirements are documented in [n8n/workflow_documentation.md](../n8n/workflow_documentation.md). n8n forwards a signed-in user JWT to FastAPI; it never holds provider keys or accesses application tables directly.
 
 ## Connection checks and cost controls
 

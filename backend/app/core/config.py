@@ -1,6 +1,7 @@
 """Validated application settings."""
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -21,6 +22,11 @@ class Settings(BaseSettings):
         default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"]
     )
     database_url: str | None = Field(default=None, repr=False, exclude=True)
+    migration_database_url: str | None = Field(default=None, repr=False, exclude=True)
+    database_sslmode: Literal[
+        "disable", "allow", "prefer", "require", "verify-ca", "verify-full"
+    ] = "verify-full"
+    database_sslrootcert: str | None = None
     log_level: str = "INFO"
 
     @field_validator("cors_origins")

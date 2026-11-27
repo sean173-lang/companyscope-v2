@@ -24,7 +24,7 @@ npm install
 
 All provider values in `backend/.env` are placeholders. Leave them unchanged for this foundation. Do not add provider credentials to `frontend/.env`; frontend variables are public to every browser user.
 
-The database URL is intentionally blank, so the API starts without PostgreSQL and reports `Not configured`. To use a database, set `COMPANYSCOPE_DATABASE_URL` in `backend/.env` to a PostgreSQL DSN using Psycopg 3, provision the two database roles described in [docs/database_schema.md](docs/database_schema.md), and apply the migration. Do not put migration credentials in frontend configuration.
+The database URLs are intentionally blank, so the API starts without PostgreSQL and reports `Not configured`. For a local or hosted database, use the secure interactive setup in [docs/supabase_setup.md](docs/supabase_setup.md); it writes separate `COMPANYSCOPE_DATABASE_URL` (runtime) and `COMPANYSCOPE_MIGRATION_DATABASE_URL` (migration) values to ignored `backend/.env`. The default TLS mode is `verify-full`; for hosted Supabase, set the downloaded CA path. Never put database credentials in frontend configuration.
 
 ## Start the applications
 
@@ -46,17 +46,20 @@ npm run dev -- --host 127.0.0.1
 
 Open the Vite URL printed by npm (normally `http://127.0.0.1:5173`). The client polls `http://127.0.0.1:8011/api/v1/health` every 30 seconds and shows live connecting, connected, unavailable, and retry states. API docs are at `http://127.0.0.1:8011/docs`.
 
-The system status card also displays the health response's database state (`Not configured`, `Connected`, or `Unavailable`). A configured but unreachable database does not prevent the API server from starting.
+The system status card also displays the health response's database state (`Not configured`, `Connected`, or `Unavailable`). `Connected` requires both database reachability and a runtime role without superuser, RLS bypass, privileged membership, or table ownership. A configured but unreachable or unsafe-role database does not prevent the API server from starting.
 
 ## Verification commands
 
 ```bash
 cd backend
 ../.venv/bin/python -m pytest
+../.venv/bin/python -m ruff check app migrations tests scripts
 cd ../frontend
 npm run typecheck
 npm run build
 ```
+
+The opt-in PostgreSQL tests and cleanup-safe synthetic smoke procedure are documented in [docs/postgres_integration_testing.md](docs/postgres_integration_testing.md). They require a dedicated local PostgreSQL database ending in `_test`; the suite never applies migrations automatically and no live PostgreSQL integration is claimed.
 
 ## Repository layout
 
@@ -82,4 +85,4 @@ scripts/        Local developer scripts
 
 See [docs/architecture.md](docs/architecture.md), [docs/product_roadmap.md](docs/product_roadmap.md), and [AGENTS.md](AGENTS.md) for project guidance.
 
-Database schema, migration, role, and hosted Supabase guidance is in [docs/database_schema.md](docs/database_schema.md) and [docs/supabase_setup.md](docs/supabase_setup.md). An optional synthetic-only local seed is available with `COMPANYSCOPE_ALLOW_SYNTHETIC_SEED=true ../.venv/bin/python scripts/seed_synthetic.py` from `backend/`; it refuses remote database hosts.
+Database schema, migration, role, and hosted Supabase guidance is in [docs/database_schema.md](docs/database_schema.md) and [docs/supabase_setup.md](docs/supabase_setup.md). The one-off local seed script is restricted to a local host; the repeatable smoke script additionally requires an explicit opt-in and a `_test` database. Neither script creates real company data.

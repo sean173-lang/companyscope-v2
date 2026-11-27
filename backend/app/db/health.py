@@ -2,9 +2,9 @@
 
 from enum import StrEnum
 
-from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.db.security import runtime_role_is_safe
 from app.db.session import get_engine
 
 
@@ -20,7 +20,8 @@ def get_database_status() -> DatabaseStatus:
         if engine is None:
             return DatabaseStatus.NOT_CONFIGURED
         with engine.connect() as connection:
-            connection.execute(text("SELECT 1"))
+            if not runtime_role_is_safe(connection):
+                return DatabaseStatus.UNAVAILABLE
     except SQLAlchemyError:
         return DatabaseStatus.UNAVAILABLE
     return DatabaseStatus.CONNECTED

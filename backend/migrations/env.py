@@ -1,11 +1,12 @@
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import URL, create_engine, pool
 
 import app.models  # noqa: F401 — register model metadata
 from app.core.config import get_settings
 from app.db.base import Base
+from app.db.session import psycopg_url
 
 config = context.config
 if config.config_file_name is not None:
@@ -14,11 +15,16 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 
-def database_url() -> str:
-    url = get_settings().database_url
+def database_url() -> URL:
+    settings = get_settings()
+    url = settings.migration_database_url
     if not url:
-        raise RuntimeError("COMPANYSCOPE_DATABASE_URL is required to run migrations")
-    return url
+        raise RuntimeError("COMPANYSCOPE_MIGRATION_DATABASE_URL is required to run migrations")
+    return psycopg_url(
+        url,
+        sslmode=settings.database_sslmode,
+        sslrootcert=settings.database_sslrootcert,
+    )
 
 
 def run_migrations_offline() -> None:
@@ -36,13 +42,11 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    section = config.get_section(config.config_ini_section, {})
-    section["sqlalchemy.url"] = database_url().replace("%", "%%")
-    connectable = engine_from_config(
-        section,
-        prefix="sqlalchemy.",
+    connectable = create_engine(
+        database_url(),
         poolclass=pool.NullPool,
         pool_pre_ping=True,
+        connect_args={"connect_timeout": 5},
     )
     with connectable.connect() as connection:
         context.configure(

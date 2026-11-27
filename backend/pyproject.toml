@@ -37,3 +37,6 @@ select = ["E", "F", "I", "UP"]
 
 [tool.ruff.lint.per-file-ignores]
 "migrations/versions/*.py" = ["E501"]
+
+[tool.pytest.ini_options]
+markers = ["integration: requires a dedicated local PostgreSQL test database"]

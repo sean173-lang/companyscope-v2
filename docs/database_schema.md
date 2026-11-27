@@ -1,10 +1,10 @@
 # Database schema foundation
 
-CompanyScope uses SQLAlchemy 2.x models with PostgreSQL UUID identifiers, `TIMESTAMPTZ` timestamps, workspace-scoped foreign keys, versioned snapshots/reports, checks, and query indexes. JSON columns hold structured profile/snapshot/report metadata, not credentials. `sources.raw_content` is optional and constrained to require explicit `retention_permitted = true`; default collection stores only source metadata, URL, and a content hash.
+CompanyScope uses SQLAlchemy 2.x models with PostgreSQL UUID identifiers, UTC `TIMESTAMPTZ` timestamps, workspace-scoped foreign keys, versioned snapshots/reports, checks, and query indexes. JSON columns hold structured profile/snapshot/report metadata, not credentials. `sources.raw_content` is optional and constrained to require explicit `retention_permitted = true`; default collection stores source metadata, URL, and a content hash only.
 
-Company register identity is canonicalized and unique within a workspace by `(workspace_id, jurisdiction, register_id)`. This lets separate workspaces hold independent profile records while preventing duplicates inside a workspace. Snapshot version is unique per company; report version is unique per company/report type. Snapshot and report fingerprints are SHA-256 hashes constrained to 64 lowercase hexadecimal characters.
+Company register identity is unique within a workspace by `(workspace_id, jurisdiction, register_id)`. Separate workspaces may keep independent profile records while duplicates within one workspace are prevented. Snapshot version is unique per company; report version is unique per company and report type. Snapshot and report fingerprints are SHA-256 hashes constrained to 64 lowercase hexadecimal characters.
 
-Findings use the explicit states `supported`, `conflicting`, `unverified`, and `inference`. `finding_sources` and `report_findings` use composite workspace foreign keys so evidence/report links cannot cross workspace boundaries by identifier alone. API usage records provider, operation, latency, outcome, token counts, estimated cost, and optional research run. It has no credential or authorization-header columns.
+Findings use explicit states `supported`, `conflicting`, `unverified`, and `inference`. Evidence, report, run, and watchlist relationships use composite workspace foreign keys to prevent cross-workspace references by identifier alone. API usage records provider, operation, latency, outcome, token counts, estimated cost, and optional research run. It has no credential or authorization-header columns.
 
 ## Entity relationship diagram
 
@@ -31,11 +31,11 @@ erDiagram
     WORKSPACES ||--o{ AUDIT_LOGS : records
 ```
 
-`workspace_members.auth_user_id` stores the UUID from Supabase Auth without copying authentication credentials or requiring the `auth.users` schema in local PostgreSQL. All tenant-owned rows carry `workspace_id`; relevant child references include composite workspace foreign keys.
+`workspace_members.auth_user_id` stores a Supabase Auth user UUID without copying authentication credentials or requiring `auth.users` in local PostgreSQL. All tenant-owned rows carry `workspace_id`; child references to tenant entities include the workspace in their foreign key.
 
 ## Migration workflow
 
-Run commands from `backend/` with the repository Python environment. Set `COMPANYSCOPE_DATABASE_URL` to a migration-role DSN in the shell or ignored `backend/.env`.
+Alembic in `backend/migrations/` is the sole source of truth for CompanyScope application schema. Do not duplicate application DDL in dashboard SQL or a `supabase/migrations` directory. Run commands from `backend/` with the repository Python environment. Alembic reads privileged `COMPANYSCOPE_MIGRATION_DATABASE_URL`; FastAPI reads only `COMPANYSCOPE_DATABASE_URL`.
 
 ```bash
 ../.venv/bin/python -m alembic upgrade head
@@ -43,24 +43,26 @@ Run commands from `backend/` with the repository Python environment. Set `COMPAN
 ../.venv/bin/python -m alembic revision --autogenerate -m "describe schema change"
 ```
 
-Review generated migrations manually before applying them. This repository includes an initial migration. It has not been applied against PostgreSQL in Phase 2A because no database was provisioned.
+Review generated migrations manually before applying them. The initial migration has not been applied to the hosted project.
 
-To review the migration without a running PostgreSQL server, render it offline with a throwaway URL (this generates SQL only and does not connect):
+For offline SQL rendering, use an inert placeholder only; this does not connect:
 
 ```bash
-COMPANYSCOPE_DATABASE_URL='postgresql+psycopg://user:password@localhost/database' ../.venv/bin/python -m alembic upgrade head --sql
+COMPANYSCOPE_MIGRATION_DATABASE_URL='postgresql+psycopg://user:password@localhost/database' ../.venv/bin/python -m alembic upgrade head --sql
 ```
+
+Never put real credentials in command arguments, shell history, or tracked files. `backend/scripts/configure_database_env.py` builds correctly encoded URLs with hidden password prompts and owner-only permissions for the ignored local `.env`.
 
 ## Role separation
 
 Use separate DSNs:
 
 - **Migration role:** owns application tables and may create/alter schema. Use only in Alembic or controlled maintenance.
-- **Application role:** `NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`; grant only schema usage and required DML. Never grant ownership or migration privileges.
+- **Application role:** `NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`; grant only schema usage and required DML. Do not grant ownership, migration privileges, or membership in privileged roles.
 
-Do not store either DSN in frontend settings. Keep credentials in an ignored backend `.env` for local development or managed server-side secrets in hosted deployments. Do not give the runtime role `BYPASSRLS`.
+Keep both DSNs out of frontend settings. Use ignored `backend/.env` locally or managed server-side secrets in hosted deployments. The runtime login must not be a table owner, superuser, or `BYPASSRLS` role.
 
-The following is a role shape to adapt in a privileged administrative session; choose passwords through the hosting secret manager and do not place them in this file:
+Conceptual role shape for an approved administrator workflow (not executed by this phase):
 
 ```sql
 CREATE ROLE companyscope_migrator LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
@@ -69,14 +71,22 @@ CREATE ROLE companyscope_app LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE
 GRANT USAGE ON SCHEMA public TO companyscope_app;
 ```
 
-Create/own the application tables with `companyscope_migrator`. The migration grants table-specific DML to `companyscope_app` only when that role and Supabase Auth's `auth.uid()` function are present. Workspace memberships are read-only to the app role; snapshots, sources, reports, changes, usage, and audit records are append-only. Do not run the migration as the application role.
+Choose passwords through an approved secret manager. Create/own application tables with `companyscope_migrator`. The migration grants table-specific DML to `companyscope_app` only when the app role and Supabase Auth's `auth.uid()` function exist. Workspace memberships are read-only to the app role; snapshots, sources, reports, changes, usage, and audit records are append-only. Do not run migrations as the application role.
 
 ## Supabase Auth and RLS boundary
 
-The initial migration enables row-level security on workspace tables. On a Supabase database, it creates policies for the `companyscope_app` role around `auth.uid()` and a restricted `SECURITY DEFINER` membership predicate. Tenant tables are accessible only when the request user has an active `workspace_members` row for that workspace. The membership policy permits reading the caller's own membership; membership writes and initial workspace provisioning require a trusted administrative workflow, which is not implemented here. Supabase `anon` and `authenticated` roles receive no CompanyScope RLS policy.
+**Provision `companyscope_app` and confirm `auth.uid()` exists before applying the initial migration.** The migration enables RLS on all workspace and tenant tables, then installs policies for `companyscope_app` only when both prerequisites exist. The tenant policy uses a schema-qualified `SECURITY DEFINER` membership predicate with a fixed search path and revoked PUBLIC execution. A request user's active `workspace_members` row is required for workspace data. `anon` and `authenticated` receive no application-table grants or CompanyScope policies from this migration.
 
-For server requests, validate the Supabase access token, derive the user ID from its verified claims, and set request claims transaction-locally before any tenant query. Never trust a client-supplied workspace ID alone. When `auth.uid()` is absent (ordinary PostgreSQL), RLS remains enabled and no permissive tenant policy is installed, so the application role is denied. The schema and policies are a security foundation, not a declaration that tenant isolation is operational: authentication, policy tests, and negative cross-workspace tests are still required before company-data routes are enabled.
+Workspace membership writes and initial workspace provisioning require a trusted workflow not implemented here. The API must validate Supabase access tokens, derive the user ID from verified claims, and set claims transaction-locally before tenant queries. Do not trust a client-supplied workspace ID by itself. If `auth.uid()` is absent (ordinary PostgreSQL), RLS remains enabled with no permissive tenant policy. If either migration prerequisite is missing, provision it and write a follow-up Alembic revision before app access; do not patch schema through a parallel Supabase migration workflow.
 
-Do not use the Supabase `service_role` key in the browser. It bypasses RLS. Company data endpoints remain absent and unauthenticated access to the API is limited to non-data health/status responses.
+RLS and composite foreign keys are a prepared boundary, **not operational tenant isolation**. Authentication middleware, membership provisioning, and live negative tests remain required before company-data routes are introduced. The current API exposes no company-data routes; unauthenticated health/status is non-data only. Never put Supabase `service_role` credentials in the browser.
 
-`backend/scripts/seed_synthetic.py` is an optional, idempotent local-only seed. It requires both `COMPANYSCOPE_ALLOW_SYNTHETIC_SEED=true` and `COMPANYSCOPE_ENV=development`, and refuses non-local database hosts. It creates only a clearly labelled synthetic workspace/company, never a research result.
+Run the sanitized role preflight after configuring and migrating the database:
+
+```bash
+../.venv/bin/python scripts/check_runtime_role.py
+```
+
+It exits with a generic pass/fail result and never prints a role name, DSN, password, or database exception detail.
+
+The migration is compatible with PostgreSQL 17 and declares no extension dependency. It uses PostgreSQL built-ins for UUID, JSON, timestamps, indexes, checks, composite foreign keys, and RLS; `gen_random_uuid()` is built into PostgreSQL 13 and later. No live PostgreSQL or Supabase integration was available during preparation. See [Supabase setup](supabase_setup.md) and [PostgreSQL integration testing](postgres_integration_testing.md) for secure connection and testing instructions.

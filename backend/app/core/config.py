@@ -11,6 +11,7 @@ class Settings(BaseSettings):
         env_prefix="COMPANYSCOPE_",
         env_file=".env",
         env_file_encoding="utf-8",
+        env_ignore_empty=True,
         extra="ignore",
     )
 
@@ -19,7 +20,7 @@ class Settings(BaseSettings):
     cors_origins: list[str] = Field(
         default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"]
     )
-    database_url: str | None = None
+    database_url: str | None = Field(default=None, repr=False, exclude=True)
     log_level: str = "INFO"
 
     @field_validator("cors_origins")

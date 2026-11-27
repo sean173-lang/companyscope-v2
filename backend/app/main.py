@@ -4,6 +4,7 @@ import json
 import logging
 import time
 import uuid
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
@@ -14,6 +15,7 @@ from starlette.requests import Request
 
 from app.api.routes import api_router
 from app.core.config import get_settings
+from app.db.session import dispose_engine
 
 settings = get_settings()
 
@@ -39,10 +41,18 @@ handler.setFormatter(JsonLogFormatter())
 logging.basicConfig(level=settings.log_level.upper(), handlers=[handler], force=True)
 logger = logging.getLogger("companyscope.api")
 
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    yield
+    dispose_engine()
+
+
 app = FastAPI(
     title="CompanyScope API",
     description="Corporate intelligence platform API.",
     version="0.1.0",
+    lifespan=lifespan,
 )
 app.add_middleware(
     CORSMiddleware,

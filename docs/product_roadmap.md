@@ -9,7 +9,14 @@ This roadmap describes intended product sequencing. It is not a claim that later
 - Provide an accessible, responsive Obsidian frontend with real backend connectivity status and truthful empty states.
 - Add automated health endpoint coverage and frontend type/build checks.
 
-## Phase 2 — Identity, workspace, and persistence
+## Phase 2A — Database foundation
+
+- Define SQLAlchemy models, versioned Alembic migration, workspace-scoped relational constraints, and optional PostgreSQL connectivity.
+- Prepare Supabase-oriented RLS policies, separate migration/application roles, sanitized database health, and persistence repositories/services.
+- Implement deterministic snapshot comparison and unit coverage.
+- The migration is in the repository but has not been applied to a PostgreSQL instance; authentication and tenant isolation are not operational.
+
+## Phase 2B — Identity, workspace, and operational persistence
 
 - Define Supabase Auth session handling, workspace membership, and role-based access.
 - Design PostgreSQL schema and migrations for organizations, companies, snapshots, research jobs, sources, claims, and usage records.

@@ -1,6 +1,6 @@
 # CompanyScope 2.0
 
-CompanyScope is a corporate intelligence platform foundation for law firms. Phase 1 provides a React/TypeScript client, a FastAPI service, local configuration examples, and architecture guidance. The dashboard does not contain company or analytics sample data.
+CompanyScope is a corporate intelligence platform foundation for law firms. Phase 1 provides a React/TypeScript client and FastAPI service; Phase 2A adds a PostgreSQL schema, migration, optional connection management, and persistence services. No PostgreSQL instance has been provisioned, and the dashboard still contains no company or analytics sample data.
 
 ## Requirements
 
@@ -24,6 +24,8 @@ npm install
 
 All provider values in `backend/.env` are placeholders. Leave them unchanged for this foundation. Do not add provider credentials to `frontend/.env`; frontend variables are public to every browser user.
 
+The database URL is intentionally blank, so the API starts without PostgreSQL and reports `Not configured`. To use a database, set `COMPANYSCOPE_DATABASE_URL` in `backend/.env` to a PostgreSQL DSN using Psycopg 3, provision the two database roles described in [docs/database_schema.md](docs/database_schema.md), and apply the migration. Do not put migration credentials in frontend configuration.
+
 ## Start the applications
 
 Open two terminals at the repository root.
@@ -43,6 +45,8 @@ npm run dev -- --host 127.0.0.1
 ```
 
 Open the Vite URL printed by npm (normally `http://127.0.0.1:5173`). The client polls `http://127.0.0.1:8011/api/v1/health` every 30 seconds and shows live connecting, connected, unavailable, and retry states. API docs are at `http://127.0.0.1:8011/docs`.
+
+The system status card also displays the health response's database state (`Not configured`, `Connected`, or `Unavailable`). A configured but unreachable database does not prevent the API server from starting.
 
 ## Verification commands
 
@@ -77,3 +81,5 @@ scripts/        Local developer scripts
 ```
 
 See [docs/architecture.md](docs/architecture.md), [docs/product_roadmap.md](docs/product_roadmap.md), and [AGENTS.md](AGENTS.md) for project guidance.
+
+Database schema, migration, role, and hosted Supabase guidance is in [docs/database_schema.md](docs/database_schema.md) and [docs/supabase_setup.md](docs/supabase_setup.md). An optional synthetic-only local seed is available with `COMPANYSCOPE_ALLOW_SYNTHETIC_SEED=true ../.venv/bin/python scripts/seed_synthetic.py` from `backend/`; it refuses remote database hosts.

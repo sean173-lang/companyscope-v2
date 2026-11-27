@@ -3,11 +3,13 @@ import { ArrowRight, Building2, Check, CircleAlert, Menu, Radio, ShieldCheck, X 
 import { motion, useReducedMotion } from 'motion/react'
 
 type HealthState = 'loading' | 'online' | 'offline'
+type DatabaseState = 'loading' | 'connected' | 'unavailable' | 'not_configured' | 'unknown'
 
 const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8011/api/v1').replace(/\/$/, '')
 
 export default function App() {
   const [health, setHealth] = useState<HealthState>('loading')
+  const [database, setDatabase] = useState<DatabaseState>('loading')
   const [checkedAt, setCheckedAt] = useState<Date | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const reducedMotion = useReducedMotion()
@@ -30,9 +32,16 @@ export default function App() {
         throw new Error('Unexpected health response')
       }
       setHealth('online')
+      const reportedDatabase = 'database_status' in result ? result.database_status : undefined
+      setDatabase(
+        reportedDatabase === 'connected' || reportedDatabase === 'unavailable' || reportedDatabase === 'not_configured'
+          ? reportedDatabase
+          : 'unknown',
+      )
     } catch {
       if (signal?.aborted) return
       setHealth('offline')
+      setDatabase('unknown')
     } finally {
       window.clearTimeout(timeout)
       signal?.removeEventListener('abort', abortFromParent)
@@ -61,6 +70,7 @@ export default function App() {
 
   const refresh = () => {
     setHealth('loading')
+    setDatabase('loading')
     void checkHealth()
   }
 
@@ -136,7 +146,14 @@ export default function App() {
 
           <section className={`api-status-card ${health}`} aria-labelledby="api-status-title">
             <div className="api-status-icon">{health === 'online' ? <Check size={16} /> : health === 'offline' ? <CircleAlert size={16} /> : <Radio size={16} />}</div>
-            <div className="api-status-copy"><strong id="api-status-title">{health === 'online' ? 'Connection is healthy' : health === 'offline' ? 'Backend connection unavailable' : 'Connecting to CompanyScope API'}</strong><span>{health === 'online' ? 'The application can reach the CompanyScope service.' : health === 'offline' ? 'Check that the backend is running, then try again.' : 'Checking the live health endpoint.'}{checkedAt ? ` Last checked ${checkedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : ''}</span></div>
+            <div className="api-status-copy">
+              <strong id="api-status-title">System status</strong>
+              <div className="service-statuses" role="status" aria-live="polite">
+                <span><i className={`service-dot ${health}`} />Backend API <b>{health === 'online' ? 'Connected' : health === 'offline' ? 'Unavailable' : 'Connecting'}</b></span>
+                <span><i className={`service-dot ${database}`} />Database <b>{database === 'not_configured' ? 'Not configured' : database === 'connected' ? 'Connected' : database === 'unavailable' ? 'Unavailable' : database === 'unknown' ? 'Unknown' : 'Checking'}</b></span>
+              </div>
+              <span>{health === 'online' ? 'Status comes from the live health endpoint.' : health === 'offline' ? 'Check that the backend is running, then try again.' : 'Checking the live health endpoint.'}{checkedAt ? ` Last checked ${checkedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : ''}</span>
+            </div>
             {health === 'offline' && <button className="retry-button" onClick={refresh}>Retry <ArrowRight size={13} /></button>}
           </section>
 

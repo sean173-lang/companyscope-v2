@@ -1,6 +1,6 @@
 import stat
+import termios
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from pydantic import ValidationError
@@ -11,11 +11,13 @@ from app.core.database_env import write_database_env
 from app.db.health import DatabaseStatus, get_database_status
 from app.db.session import psycopg_url
 from scripts.provision_supabase_roles import (
+    MIGRATION_ROLE,
     PROJECT_REF,
     RUNTIME_ROLE,
     Inspection,
     Target,
     make_parser,
+    provision_roles,
     set_passwords_with_psql,
 )
 
@@ -125,7 +127,61 @@ def test_database_env_writer_encodes_passwords_and_sets_private_permissions(tmp_
     assert stat.S_IMODE(env_path.stat().st_mode) == 0o600
 
 
-def test_password_setup_uses_hidden_psql_input_and_private_passfile(tmp_path, monkeypatch) -> None:
+def _fake_psql_process(monkeypatch, target, tmp_path, prompt_failure_at=None):
+    import scripts.provision_supabase_roles as provisioner
+
+    observed: dict[str, object] = {"writes": [], "prompts": [], "transcript": bytearray()}
+
+    class FakePsql:
+        returncode = None
+
+        def __init__(self, command, **kwargs):
+            observed["command"] = command
+            observed["popen_kwargs"] = kwargs
+            observed["passfile"] = Path(kwargs["env"]["PGPASSFILE"])
+            observed["passfile_permissions"] = stat.S_IMODE(observed["passfile"].stat().st_mode)
+            observed["echo_enabled"] = bool(termios.tcgetattr(kwargs["stdin"])[3] & termios.ECHO)
+
+        def poll(self):
+            return self.returncode
+
+        def wait(self, timeout=None):
+            self.returncode = 0
+            return self.returncode
+
+        def terminate(self):
+            self.returncode = -15
+
+        def kill(self):
+            self.returncode = -9
+
+    def fake_wait(master_fd, process, prompt, transcript, *, timeout=20):
+        observed["prompts"].append(prompt)
+        if len(observed["prompts"]) == prompt_failure_at:
+            transcript.extend(
+                b"psql: error: prompt input exhausted\n"
+                b"ERROR: permission denied to alter role\n"
+            )
+            observed["transcript"].extend(transcript)
+            process.returncode = 3
+            return False
+        transcript.extend(prompt + b" ")
+        observed["transcript"].extend(prompt + b" ")
+        return True
+
+    monkeypatch.setattr(provisioner.subprocess, "Popen", FakePsql)
+    monkeypatch.setattr(provisioner, "_wait_for_psql_prompt", fake_wait)
+    monkeypatch.setattr(
+        provisioner.os,
+        "write",
+        lambda _fd, value: observed["writes"].append(value) or len(value),
+    )
+    return observed
+
+
+def test_password_setup_uses_tty_prompt_handshake_without_password_pipe(
+    tmp_path, monkeypatch
+) -> None:
     certificate = tmp_path / "ca.crt"
     certificate.write_text("test CA", encoding="utf-8")
     target = Target(
@@ -136,32 +192,103 @@ def test_password_setup_uses_hidden_psql_input_and_private_passfile(tmp_path, mo
         admin_user="postgres",
         ca_file=certificate,
     )
-    observed: dict[str, object] = {}
+    observed = _fake_psql_process(monkeypatch, target, tmp_path)
 
-    def fake_run(command, **kwargs):
-        observed["command"] = command
-        observed["input"] = kwargs["input"]
-        observed["env"] = kwargs["env"]
-        observed["capture_output"] = kwargs["capture_output"]
-        observed["passfile"] = Path(kwargs["env"]["PGPASSFILE"])
-        observed["permissions"] = stat.S_IMODE(observed["passfile"].stat().st_mode)
-        return SimpleNamespace(returncode=0)
-
-    monkeypatch.setattr("scripts.provision_supabase_roles.subprocess.run", fake_run)
-    assert set_passwords_with_psql(
+    outcome = set_passwords_with_psql(
         target,
         "admin-test-secret",
         "runtime-test-secret",
         "migration-test-secret",
         "/usr/bin/psql",
     )
-    assert observed["capture_output"] is True
-    assert "admin-test-secret" not in " ".join(observed["command"])
-    assert "PGPASSWORD" not in observed["env"]
-    assert observed["permissions"] == 0o600
-    assert "runtime-test-secret" in observed["input"]
-    assert "migration-test-secret" in observed["input"]
+    kwargs = observed["popen_kwargs"]
+    assert outcome.succeeded
+    assert kwargs["stdin"] == kwargs["stdout"] == kwargs["stderr"]
+    assert "input" not in kwargs
+    assert "PGPASSWORD" not in kwargs["env"]
+    assert kwargs["env"]["PGSSLMODE"] == "verify-full"
+    assert observed["passfile_permissions"] == 0o600
+    assert observed["echo_enabled"] is False
+    sent = b"".join(observed["writes"])
+    assert sent.count(b"runtime-test-secret") == 2
+    assert sent.count(b"migration-test-secret") == 2
+    assert b"admin-test-secret" not in sent
+    assert b"runtime-test-secret" not in observed["transcript"]
+    assert b"migration-test-secret" not in observed["transcript"]
+    assert observed["prompts"] == [
+        f'Enter new password for user "{RUNTIME_ROLE}":'.encode(),
+        b"Enter it again:",
+        f'Enter new password for user "{MIGRATION_ROLE}":'.encode(),
+        b"Enter it again:",
+    ]
     assert not observed["passfile"].exists()
+
+
+def test_partial_password_failure_can_resume_with_existing_roles_and_safe_diagnostics(
+    tmp_path, monkeypatch
+) -> None:
+    certificate = tmp_path / "ca.crt"
+    certificate.write_text("test CA", encoding="utf-8")
+    target = Target("direct", "db.example.supabase.co", 5432, "postgres", "postgres", certificate)
+    roles = {
+        role_name: {
+            "rolsuper": False,
+            "rolbypassrls": False,
+            "owns_public_table": False,
+            "memberships": (),
+        }
+        for role_name in (RUNTIME_ROLE, MIGRATION_ROLE)
+    }
+    inspection = Inspection(
+        server_major=17,
+        current_database="postgres",
+        current_user="postgres",
+        admin_is_superuser=False,
+        admin_can_create_roles=True,
+        auth_uid_exists=True,
+        public_create_is_public=False,
+        application_tables=(),
+        existing_roles=roles,
+    )
+    assert inspection.ready
+
+    observed = _fake_psql_process(monkeypatch, target, tmp_path, prompt_failure_at=3)
+    outcome = set_passwords_with_psql(
+        target,
+        "admin-test-secret",
+        "runtime-test-secret",
+        "migration-test-secret",
+        "/usr/bin/psql",
+    )
+
+    assert not outcome.succeeded
+    assert "permission denied to alter role" in (outcome.diagnostic or "")
+    assert "admin-test-secret" not in (outcome.diagnostic or "")
+    assert "runtime-test-secret" not in (outcome.diagnostic or "")
+    assert "migration-test-secret" not in (outcome.diagnostic or "")
+    assert b"runtime-test-secret" not in observed["transcript"]
+    assert observed["passfile"].exists() is False
+
+    class FakeResult:
+        @staticmethod
+        def fetchall():
+            return []
+
+    class FakeConnection:
+        def __init__(self):
+            self.queries = []
+
+        def execute(self, query, *args):
+            self.queries.append(repr(query))
+            return FakeResult()
+
+    connection = FakeConnection()
+    provision_roles(connection, inspection)
+    role_statements = [
+        query for query in connection.queries if "Composed([SQL('ALTER ROLE '" in query
+    ]
+    assert len(role_statements) == 2
+    assert all("CREATE ROLE" not in statement for statement in connection.queries)
 
 
 def test_supabase_provisioner_defaults_to_dry_run_and_uses_pooler_login_format(tmp_path) -> None:

@@ -9,11 +9,16 @@ from __future__ import annotations
 import argparse
 import getpass
 import os
+import pty
+import re
 import secrets
+import select
 import shutil
 import subprocess
 import sys
 import tempfile
+import termios
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -99,6 +104,16 @@ class Inspection:
             )
             and not self.existing_roles.get(RUNTIME_ROLE, {}).get("owns_public_table", False)
         )
+
+
+@dataclass(frozen=True)
+class ProcessOutcome:
+    succeeded: bool
+    diagnostic: str | None = None
+    exit_code: int | None = None
+
+    def __bool__(self) -> bool:
+        return self.succeeded
 
 
 def ask(label: str, default: str | None = None) -> str:
@@ -341,17 +356,86 @@ def _pgpass_escape(value: str) -> str:
     return value.replace("\\", "\\\\").replace(":", "\\:")
 
 
+def _wait_for_psql_prompt(
+    master_fd: int,
+    process: subprocess.Popen,
+    prompt: bytes,
+    transcript: bytearray,
+    *,
+    timeout: float = 20,
+) -> bool:
+    start = len(transcript)
+    deadline = time.monotonic() + timeout
+    while prompt not in transcript[start:]:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        ready, _, _ = select.select([master_fd], [], [], min(0.25, remaining))
+        if not ready:
+            if process.poll() is not None:
+                return False
+            continue
+        try:
+            chunk = os.read(master_fd, 4096)
+        except OSError:
+            return False
+        if not chunk:
+            return False
+        transcript.extend(chunk)
+        if len(transcript) > 32_768:
+            trim = len(transcript) - 32_768
+            del transcript[:trim]
+            start = max(0, start - trim)
+    return True
+
+
+def _psql_diagnostic(output: bytes, secret_values: tuple[str, ...]) -> str:
+    text = output.decode("utf-8", errors="replace")
+    for secret in secret_values:
+        if secret:
+            text = text.replace(secret, "[redacted]")
+    text = re.sub(r"(?i)(password\s*(?:=|:)\s*)[^\s,;]+", r"\1[redacted]", text)
+    text = re.sub(r"(?i)(bearer\s+)[^\s]+", r"\1[redacted]", text)
+    text = re.sub(r"postgres(?:ql)?(?:\+\w+)?://[^\s]+", "[database-url]", text)
+    diagnostic_lines = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith(("psql:", "ERROR:", "FATAL:", "WARNING:", "DETAIL:", "HINT:")):
+            diagnostic_lines.append(stripped[:400])
+    if diagnostic_lines:
+        return "; ".join(diagnostic_lines[-4:])
+    return "psql did not complete both interactive password prompts"
+
+
+def _safe_pg_diagnostic(error: psycopg.Error, secret_values: tuple[str, ...]) -> str:
+    diagnostic = str(error)
+    for secret in secret_values:
+        if secret:
+            diagnostic = diagnostic.replace(secret, "[redacted]")
+    diagnostic = re.sub(r"(?i)(password\s*(?:=|:)\s*)[^\s,;]+", r"\1[redacted]", diagnostic)
+    diagnostic = re.sub(r"(?i)(bearer\s+)[^\s]+", r"\1[redacted]", diagnostic)
+    diagnostic = re.sub(r"postgres(?:ql)?(?:\+\w+)?://[^\s]+", "[database-url]", diagnostic)
+    diagnostic = diagnostic.replace("\n", " ").replace("\r", " ")
+    sqlstate = getattr(error, "sqlstate", None)
+    prefix = f"SQLSTATE {sqlstate}: " if sqlstate else f"{type(error).__name__}: "
+    return f"{prefix}{diagnostic[:300]}"
+
+
 def set_passwords_with_psql(
     target: Target,
     admin_password: str,
     runtime_password: str,
     migration_password: str,
     psql_path: str,
-) -> bool:
-    descriptor, passfile_name = tempfile.mkstemp(prefix="companyscope-pgpass-")
-    passfile = Path(passfile_name)
-    completed = False
+) -> ProcessOutcome:
+    master_fd: int | None = None
+    slave_fd: int | None = None
+    process: subprocess.Popen | None = None
+    passfile: Path | None = None
+    transcript = bytearray()
     try:
+        descriptor, passfile_name = tempfile.mkstemp(prefix="companyscope-pgpass-")
+        passfile = Path(passfile_name)
         os.fchmod(descriptor, 0o600)
         passfile_content = ":".join(
             _pgpass_escape(value)
@@ -380,45 +464,96 @@ def set_passwords_with_psql(
                 "PGSSLROOTCERT": str(target.ca_file),
                 "PGPASSFILE": str(passfile),
                 "PGCONNECT_TIMEOUT": "8",
+                "LC_ALL": "C",
+                "LANG": "C",
             }
         )
-        private_input = (
-            f"\\password {RUNTIME_ROLE}\n"
-            f"{runtime_password}\n{runtime_password}\n"
-            f"\\password {MIGRATION_ROLE}\n"
-            f"{migration_password}\n{migration_password}\n"
+        master_fd, slave_fd = pty.openpty()
+        terminal_state = termios.tcgetattr(slave_fd)
+        terminal_state[3] &= ~termios.ECHO
+        termios.tcsetattr(slave_fd, termios.TCSANOW, terminal_state)
+        process = subprocess.Popen(
+            [psql_path, "-X", "-q", "-w", "-v", "ON_ERROR_STOP=1"],
+            stdin=slave_fd,
+            stdout=slave_fd,
+            stderr=slave_fd,
+            env=psql_environment,
+            close_fds=True,
         )
-        try:
-            result = subprocess.run(
-                [psql_path, "-X", "-q", "-w", "-v", "ON_ERROR_STOP=1"],
-                input=private_input,
-                capture_output=True,
-                text=True,
-                env=psql_environment,
-                timeout=60,
-                check=False,
+        os.close(slave_fd)
+        slave_fd = None
+
+        new_password_prompt = f'Enter new password for user "{RUNTIME_ROLE}":'.encode()
+        confirm_prompt = b"Enter it again:"
+        os.write(master_fd, f"\\password {RUNTIME_ROLE}\n".encode())
+        if not _wait_for_psql_prompt(master_fd, process, new_password_prompt, transcript):
+            raise TimeoutError("runtime password prompt did not appear")
+        os.write(master_fd, runtime_password.encode("utf-8") + b"\n")
+        if not _wait_for_psql_prompt(master_fd, process, confirm_prompt, transcript):
+            raise TimeoutError("runtime password confirmation prompt did not appear")
+        os.write(master_fd, runtime_password.encode("utf-8") + b"\n")
+
+        migration_prompt = f'Enter new password for user "{MIGRATION_ROLE}":'.encode()
+        os.write(master_fd, f"\\password {MIGRATION_ROLE}\n".encode())
+        if not _wait_for_psql_prompt(master_fd, process, migration_prompt, transcript):
+            raise TimeoutError("migration password prompt did not appear")
+        os.write(master_fd, migration_password.encode("utf-8") + b"\n")
+        if not _wait_for_psql_prompt(master_fd, process, confirm_prompt, transcript):
+            raise TimeoutError("migration password confirmation prompt did not appear")
+        os.write(master_fd, migration_password.encode("utf-8") + b"\n")
+        os.write(master_fd, b"\\q\n")
+        exit_code = process.wait(timeout=15)
+        if exit_code != 0:
+            return ProcessOutcome(
+                False,
+                _psql_diagnostic(
+                    bytes(transcript), (admin_password, runtime_password, migration_password)
+                ),
+                exit_code,
             )
-        except (OSError, subprocess.SubprocessError):
-            return False
-        completed = result.returncode == 0
+        return ProcessOutcome(True, exit_code=exit_code)
+    except (OSError, subprocess.SubprocessError, TimeoutError) as exc:
+        diagnostic = _psql_diagnostic(
+            bytes(transcript), (admin_password, runtime_password, migration_password)
+        )
+        if isinstance(exc, TimeoutError):
+            diagnostic = f"password prompt timed out; {diagnostic}"
+        elif not transcript:
+            diagnostic = f"could not start psql ({type(exc).__name__})"
+        return ProcessOutcome(False, diagnostic, process.poll() if process else None)
     finally:
-        try:
-            passfile.unlink(missing_ok=True)
-        except OSError:
-            completed = False
-    return completed
+        if process is not None and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=2)
+        for descriptor in (master_fd, slave_fd):
+            if descriptor is not None:
+                try:
+                    os.close(descriptor)
+                except OSError:
+                    pass
+        if passfile is not None:
+            try:
+                passfile.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
-def verify_runtime_login(target: Target, password: str) -> bool:
+def verify_runtime_login(target: Target, password: str) -> tuple[bool, str | None]:
     try:
         with psycopg.connect(**connect_kwargs(target, password, user=target.runtime_login)) as conn:
             safe = conn.execute(RUNTIME_ROLE_IS_SAFE_SQL).fetchone()
-            return safe is not None and safe[0] is True
-    except psycopg.Error:
-        return False
+            if safe is not None and safe[0] is True:
+                return True, None
+            return False, "connection succeeded but runtime least-privilege checks failed"
+    except psycopg.Error as exc:
+        return False, _safe_pg_diagnostic(exc, (password,))
 
 
-def verify_migration_login(target: Target, password: str) -> bool:
+def verify_migration_login(target: Target, password: str) -> tuple[bool, str | None]:
     try:
         with psycopg.connect(
             **connect_kwargs(target, password, user=target.migration_login)
@@ -439,9 +574,11 @@ def verify_migration_login(target: Target, password: str) -> bool:
                 """,
                 (MIGRATION_ROLE,),
             ).fetchone()
-            return row is not None and all(row)
-    except psycopg.Error:
-        return False
+            if row is not None and all(row):
+                return True, None
+            return False, "connection succeeded but migration schema privileges failed verification"
+    except psycopg.Error as exc:
+        return False, _safe_pg_diagnostic(exc, (password,))
 
 
 def make_parser() -> argparse.ArgumentParser:
@@ -464,17 +601,17 @@ def main() -> int:
     admin_password = getpass.getpass("Supabase administrative database password (hidden): ")
     try:
         connection = psycopg.connect(**connect_kwargs(target, admin_password))
-    except psycopg.Error:
+    except psycopg.Error as exc:
         raise SystemExit(
-            "Supabase connection failed; connection details were suppressed."
+            f"Supabase connection failed: {_safe_pg_diagnostic(exc, (admin_password,))}"
         ) from None
 
     with connection:
         try:
             state = inspect_target(connection)
-        except psycopg.Error:
+        except psycopg.Error as exc:
             raise SystemExit(
-                "Supabase preflight failed; database details were suppressed."
+                f"Supabase preflight failed: {_safe_pg_diagnostic(exc, (admin_password,))}"
             ) from None
 
         show_plan(target, state)
@@ -505,30 +642,43 @@ def main() -> int:
             connection.commit()
             with connection.transaction():
                 provision_roles(connection, state)
-        except psycopg.Error:
+        except psycopg.Error as exc:
             raise SystemExit(
-                "Role provisioning failed and the database transaction was rolled back."
+                "Role provisioning failed and the transaction was rolled back: "
+                f"{_safe_pg_diagnostic(exc, (admin_password,))}"
             ) from None
 
     psql_path = shutil.which("psql")
-    if psql_path is None or not set_passwords_with_psql(
-        target,
-        admin_password,
-        runtime_password,
-        migration_password,
-        psql_path,
-    ):
-        raise SystemExit(
-            "Password setup failed. No credentials were written locally; "
-            "rerun after checking psql access."
+    password_result = (
+        ProcessOutcome(False, "psql is not available")
+        if psql_path is None
+        else set_passwords_with_psql(
+            target,
+            admin_password,
+            runtime_password,
+            migration_password,
+            psql_path,
         )
-    if not verify_runtime_login(target, runtime_password):
+    )
+    if not password_result:
+        diagnostic = password_result.diagnostic or "psql did not complete successfully"
         raise SystemExit(
-            "Runtime login verification failed. No connection settings were written locally."
+            f"Password setup failed: {diagnostic}. "
+            "No new credentials were written locally; rerun to resume safely."
         )
-    if not verify_migration_login(target, migration_password):
+    runtime_verified, runtime_diagnostic = verify_runtime_login(target, runtime_password)
+    if not runtime_verified:
         raise SystemExit(
-            "Migration login verification failed. No connection settings were written locally."
+            "Runtime login verification failed: "
+            f"{runtime_diagnostic or 'unspecified failure'}. "
+            "No connection settings were written locally."
+        )
+    migration_verified, migration_diagnostic = verify_migration_login(target, migration_password)
+    if not migration_verified:
+        raise SystemExit(
+            "Migration login verification failed: "
+            f"{migration_diagnostic or 'unspecified failure'}. "
+            "No connection settings were written locally."
         )
 
     backend_dir = Path(__file__).resolve().parents[1]

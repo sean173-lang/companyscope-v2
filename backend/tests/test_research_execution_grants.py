@@ -70,6 +70,19 @@ def test_issue_grant_stores_only_hash_and_binds_authenticated_workspace():
     assert datetime.now(UTC) < response.expires_at <= datetime.now(UTC) + timedelta(minutes=3)
 
 
+def test_issue_grant_requires_explicit_paid_request_confirmation():
+    session = FakeSession()
+    with pytest.raises(HTTPException) as caught:
+        research.issue_research_execution_grant(
+            ResearchExecutionGrantRequest(
+                company_name="Tesco PLC", jurisdiction="GB", confirm_external_request=False
+            ),
+            WorkspaceContext(uuid.uuid4(), uuid.uuid4(), session),
+        )
+    assert caught.value.status_code == 400
+    assert session.statements == []
+
+
 def test_consume_uses_hash_commits_once_and_rechecks_bound_membership(monkeypatch):
     user_id, workspace_id = uuid.uuid4(), uuid.uuid4()
     token = "opaque-capability-value-that-is-long-enough-to-be-accepted"

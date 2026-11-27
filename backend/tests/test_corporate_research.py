@@ -1,6 +1,9 @@
 import asyncio
 import json
+import uuid
+from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -16,6 +19,7 @@ from app.services.corporate_research import (
     ResearchExecutionError,
     UsageEvent,
     _analysis_schema,
+    _finish_trace,
     _json_request,
     _normal_name,
     _registry_research,
@@ -186,6 +190,58 @@ def test_rate_limit_classification_records_usage_without_returning_provider_body
     assert captured.value.usage_events[0].succeeded is False
     assert captured.value.usage_events[0].error_code == "rate_limited"
     assert "secret diagnostic" not in repr(captured.value)
+
+
+def test_langsmith_trace_is_reported_only_after_stored_run_readback() -> None:
+    trace_id = uuid.uuid4()
+
+    class FakeTraceClient:
+        async def update_run(self, *_args, **_kwargs):
+            return None
+
+        async def read_run(self, requested_id):
+            assert requested_id == trace_id
+            return SimpleNamespace(id=trace_id, end_time=datetime.now(UTC))
+
+        async def aclose(self):
+            return None
+
+    result = asyncio.run(
+        _finish_trace(
+            FakeTraceClient(),
+            trace_id,
+            datetime.now(UTC),
+            summary="synthetic summary",
+            findings=[],
+        )
+    )
+    assert result is True
+
+
+def test_langsmith_trace_readback_failure_is_not_reported_as_verified() -> None:
+    trace_id = uuid.uuid4()
+
+    class FakeTraceClient:
+        async def update_run(self, *_args, **_kwargs):
+            return None
+
+        async def read_run(self, requested_id):
+            assert requested_id == trace_id
+            return SimpleNamespace(id=trace_id, end_time=None)
+
+        async def aclose(self):
+            return None
+
+    result = asyncio.run(
+        _finish_trace(
+            FakeTraceClient(),
+            trace_id,
+            datetime.now(UTC),
+            summary="synthetic summary",
+            findings=[],
+        )
+    )
+    assert result is False
 
 
 def test_provider_authentication_failure_is_classified_and_records_provider() -> None:

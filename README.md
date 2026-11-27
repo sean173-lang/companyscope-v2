@@ -92,3 +92,5 @@ Database schema, migration, role, and hosted Supabase guidance is in [docs/datab
 ## Round 1 research and dataset
 
 The Round 1 sector research, opportunities/risks, and evaluated use cases are in [`research/`](research/). A real public Ministry of Justice legal-sector dataset, its clean Tableau/Power BI extracts, provenance/licensing, data dictionary, and reproducible scripts are in [`data/`](data/README.md). These are research deliverables; they do not change the live database. Dataset observations are clearly separated from product assumptions and hypothetical validation scenarios.
+
+The executive Tableau dashboard design, calculations, validation, and exact workbook build instructions are in [`dashboard/dashboard_documentation.md`](dashboard/dashboard_documentation.md).

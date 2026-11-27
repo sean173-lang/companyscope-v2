@@ -86,6 +86,51 @@ class Inspection:
     public_create_is_public: bool
     application_tables: tuple[str, ...]
     existing_roles: dict[str, dict[str, Any]]
+    role_privileges: dict[str, tuple[bool, bool, bool]]
+
+    @property
+    def role_attributes_match(self) -> bool:
+        expected_safe_flags = (
+            "rolsuper",
+            "rolbypassrls",
+            "rolcreatedb",
+            "rolcreaterole",
+            "rolreplication",
+        )
+        for role in self.existing_roles.values():
+            if (
+                any(role.get(flag, True) for flag in expected_safe_flags)
+                or not role.get("rolcanlogin", False)
+                or role.get("rolinherit", True)
+                or role.get("memberships", ())
+                or role.get("owns_public_table", False)
+            ):
+                return False
+        return True
+
+    @property
+    def permissions_match(self) -> bool:
+        return all(
+            self.role_privileges.get(role) == expected
+            for role, expected in (
+                (RUNTIME_ROLE, (True, True, False)),
+                (MIGRATION_ROLE, (True, True, True)),
+            )
+            if role in self.existing_roles
+        )
+
+    @property
+    def permissions_safe(self) -> bool:
+        return not self.role_privileges.get(RUNTIME_ROLE, (False, False, False))[2]
+
+    @property
+    def configuration_complete(self) -> bool:
+        return (
+            set(self.existing_roles) == {RUNTIME_ROLE, MIGRATION_ROLE}
+            and self.role_attributes_match
+            and self.permissions_safe
+            and self.permissions_match
+        )
 
     @property
     def ready(self) -> bool:
@@ -98,11 +143,8 @@ class Inspection:
             and not self.public_create_is_public
             and not self.application_tables
             and self.current_user in {"postgres", f"postgres.{PROJECT_REF}"}
-            and all(
-                not role["rolsuper"] and not role["rolbypassrls"]
-                for role in self.existing_roles.values()
-            )
-            and not self.existing_roles.get(RUNTIME_ROLE, {}).get("owns_public_table", False)
+            and self.role_attributes_match
+            and self.permissions_safe
         )
 
 
@@ -239,7 +281,8 @@ def inspect_target(connection: psycopg.Connection) -> Inspection:
                        FROM pg_auth_members AS membership
                        JOIN pg_roles AS granted ON granted.oid = membership.roleid
                        WHERE membership.member = r.oid
-                   ) AS memberships
+                   ) AS memberships,
+                   rolreplication
             FROM pg_roles AS r
             WHERE r.rolname = %s
             """,
@@ -253,9 +296,24 @@ def inspect_target(connection: psycopg.Connection) -> Inspection:
                 "rolcreaterole": row[3],
                 "rolinherit": row[4],
                 "rolcanlogin": row[5],
+                "rolreplication": row[8],
                 "owns_public_table": row[6],
                 "memberships": tuple(row[7] or ()),
             }
+
+    role_privileges = {
+        role_name: tuple(
+            connection.execute(
+                """
+                SELECT has_database_privilege(%s, current_database(), 'CONNECT'),
+                       has_schema_privilege(%s, 'public', 'USAGE'),
+                       has_schema_privilege(%s, 'public', 'CREATE')
+                """,
+                (role_name, role_name, role_name),
+            ).fetchone()
+        )
+        for role_name in existing_roles
+    }
 
     return Inspection(
         current_database=server[0],
@@ -267,6 +325,7 @@ def inspect_target(connection: psycopg.Connection) -> Inspection:
         public_create_is_public=public_create_is_public,
         application_tables=tuple(row[0] for row in app_tables),
         existing_roles=existing_roles,
+        role_privileges=role_privileges,
     )
 
 
@@ -298,6 +357,9 @@ def show_plan(target: Target, state: Inspection) -> None:
 
 
 def provision_roles(connection: psycopg.Connection, state: Inspection) -> None:
+    if not state.role_attributes_match or not state.permissions_safe:
+        raise RuntimeError("Existing role attributes or privileges are unsafe; refusing DDL")
+
     for role_name in (MIGRATION_ROLE, RUNTIME_ROLE):
         identifier = sql.Identifier(role_name)
         if role_name not in state.existing_roles:
@@ -307,49 +369,37 @@ def provision_roles(connection: psycopg.Connection, state: Inspection) -> None:
                     "NOCREATEROLE NOBYPASSRLS NOREPLICATION"
                 ).format(identifier)
             )
-        else:
-            connection.execute(
-                sql.SQL(
-                    "ALTER ROLE {} LOGIN NOINHERIT NOSUPERUSER NOCREATEDB "
-                    "NOCREATEROLE NOBYPASSRLS NOREPLICATION"
-                ).format(identifier)
-            )
 
-        memberships = connection.execute(
-            """
-            SELECT granted.rolname
-            FROM pg_auth_members AS membership
-            JOIN pg_roles AS member ON member.oid = membership.member
-            JOIN pg_roles AS granted ON granted.oid = membership.roleid
-            WHERE member.rolname = %s
-            """,
-            (role_name,),
-        ).fetchall()
-        for (granted_role,) in memberships:
+    if state.configuration_complete:
+        return
+
+    for role_name in (MIGRATION_ROLE, RUNTIME_ROLE):
+        if role_name not in state.existing_roles or not state.role_privileges.get(
+            role_name, (False, False, False)
+        )[0]:
             connection.execute(
-                sql.SQL("REVOKE {} FROM {}").format(
-                    sql.Identifier(granted_role), identifier
+                sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
+                    sql.Identifier("postgres"), sql.Identifier(role_name)
                 )
             )
 
-    connection.execute(
-        sql.SQL("GRANT CONNECT ON DATABASE {} TO {}, {}").format(
-            sql.Identifier("postgres"),
-            sql.Identifier(MIGRATION_ROLE),
-            sql.Identifier(RUNTIME_ROLE),
-        )
-    )
-    connection.execute(
-        sql.SQL("GRANT USAGE, CREATE ON SCHEMA public TO {}").format(
-            sql.Identifier(MIGRATION_ROLE)
-        )
-    )
-    connection.execute(
-        sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(sql.Identifier(RUNTIME_ROLE))
-    )
-    connection.execute(
-        sql.SQL("REVOKE CREATE ON SCHEMA public FROM {}").format(sql.Identifier(RUNTIME_ROLE))
-    )
+        privileges = state.role_privileges.get(role_name, (False, False, False))
+        if role_name not in state.existing_roles or not privileges[1]:
+            connection.execute(
+                sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(sql.Identifier(role_name))
+            )
+        if role_name == MIGRATION_ROLE and (
+            role_name not in state.existing_roles or not privileges[2]
+        ):
+            connection.execute(
+                sql.SQL("GRANT CREATE ON SCHEMA public TO {}").format(sql.Identifier(role_name))
+            )
+        if role_name == RUNTIME_ROLE and privileges[2]:
+            connection.execute(
+                sql.SQL("REVOKE CREATE ON SCHEMA public FROM {}").format(
+                    sql.Identifier(role_name)
+                )
+            )
 
 
 def _pgpass_escape(value: str) -> str:

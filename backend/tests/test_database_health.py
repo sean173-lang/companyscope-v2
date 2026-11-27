@@ -1,5 +1,6 @@
 import stat
 import termios
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -234,6 +235,11 @@ def test_partial_password_failure_can_resume_with_existing_roles_and_safe_diagno
         role_name: {
             "rolsuper": False,
             "rolbypassrls": False,
+            "rolcreatedb": False,
+            "rolcreaterole": False,
+            "rolreplication": False,
+            "rolinherit": False,
+            "rolcanlogin": True,
             "owns_public_table": False,
             "memberships": (),
         }
@@ -249,8 +255,13 @@ def test_partial_password_failure_can_resume_with_existing_roles_and_safe_diagno
         public_create_is_public=False,
         application_tables=(),
         existing_roles=roles,
+        role_privileges={
+            RUNTIME_ROLE: (True, True, False),
+            MIGRATION_ROLE: (True, True, True),
+        },
     )
     assert inspection.ready
+    assert inspection.configuration_complete
 
     observed = _fake_psql_process(monkeypatch, target, tmp_path, prompt_failure_at=3)
     outcome = set_passwords_with_psql(
@@ -284,11 +295,17 @@ def test_partial_password_failure_can_resume_with_existing_roles_and_safe_diagno
 
     connection = FakeConnection()
     provision_roles(connection, inspection)
-    role_statements = [
-        query for query in connection.queries if "Composed([SQL('ALTER ROLE '" in query
-    ]
-    assert len(role_statements) == 2
-    assert all("CREATE ROLE" not in statement for statement in connection.queries)
+    assert connection.queries == []
+
+    unsafe_state = replace(
+        inspection,
+        role_privileges={**inspection.role_privileges, RUNTIME_ROLE: (True, True, True)},
+    )
+    assert not unsafe_state.ready
+    import pytest
+
+    with pytest.raises(RuntimeError, match="unsafe"):
+        provision_roles(connection, unsafe_state)
 
 
 def test_supabase_provisioner_defaults_to_dry_run_and_uses_pooler_login_format(tmp_path) -> None:
@@ -317,6 +334,7 @@ def test_provisioner_preflight_requires_auth_empty_schema_and_role_creation() ->
         public_create_is_public=False,
         application_tables=(),
         existing_roles={},
+        role_privileges={},
     )
     missing_auth = Inspection(
         server_major=17,
@@ -328,6 +346,7 @@ def test_provisioner_preflight_requires_auth_empty_schema_and_role_creation() ->
         public_create_is_public=False,
         application_tables=(),
         existing_roles={},
+        role_privileges={},
     )
 
     assert valid.ready

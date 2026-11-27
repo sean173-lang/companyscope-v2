@@ -2,9 +2,15 @@
 
 ## Delivery status
 
-This is the verified Tableau build specification for **Public Legal Aid Firm Intelligence**. No `.twb`/`.twbx` workbook or Tableau screenshot is included: neither Tableau nor Power BI is installed in the available environment, and instructor approval for Tableau as the Power BI alternative was not available. The data exports and the exact workbook build steps below are ready for Tableau Desktop after that approval.
+The final Tableau workbook is [`companyscope_legal_aid_intelligence_final.twbx`](companyscope_legal_aid_intelligence_final.twbx). It retains the seven stakeholder metric trends, KPI cards, financial-year filter, and year-over-year comparison. It removes the firm-level data source, its two profile worksheets, and their three filters. Its stakeholder metrics extract structure and Hyper payload match the original Tableau-generated template exactly. **Manual Tableau Public verification is complete:** the workbook opens, all seven metrics render, and the Financial Year filter was tested and works. **Instructor approval of Tableau as the Power BI alternative is pending.**
 
-The dashboard uses the seven documented stakeholder metrics and the two existing analytical CSVs. It does not change the application, database, or source data.
+The final dashboard has seven annual metric trend worksheets and one native financial-year filter. The KPI cards show source-derived 2024–25 values, and the comparison shows 2023–24 to 2024–25 movement; both are fixed reference values and do not recalculate when the year filter changes. The seven charts are arranged in two columns, with the final trend chart spanning the dashboard width.
+
+Remaining cosmetic limitations: the final chart spans both columns, leaving an asymmetrical last row; Tableau's native filter control and static text-based KPI/callout cards are less polished than the React Obsidian interface. The KPI and comparison values are fixed to the documented years and are not responsive to the filter.
+
+The final workbook contains only the stakeholder metrics Tableau Hyper extract, copied byte-for-byte from the genuine CompanyScope template. The firm-level CSV remains part of the research dataset but is not packaged or connected in this workbook. The workbook preserves the template's native metadata and extract connection structure. Structural and normalized [Tableau XSD](https://github.com/tableau/tableau-document-schemas) validation passed; manual Tableau Public testing also confirmed opening, rendering, and Financial Year filtering.
+
+The dashboard uses the seven documented stakeholder metrics. It does not change the application, database, or source data.
 
 ## Executive narrative
 
@@ -18,8 +24,8 @@ CompanyScope's opportunity is a workflow for researching companies from permitte
 
 Use these committed files from the repository root:
 
-- `data/processed/legal_aid_firms_clean.csv` — one pseudonymous firm-year row; use this as the primary Tableau source so filters recalculate metrics for selected subsets.
-- `data/processed/legal_aid_stakeholder_metrics.csv` — verified annual reference table with the seven metrics; use this as the independent reconciliation source, or as the annual reference view.
+- `data/processed/legal_aid_stakeholder_metrics.csv` — verified annual reference table with the seven metrics; its values are embedded in the final workbook's native Hyper extract.
+- `data/processed/legal_aid_firms_clean.csv` — one pseudonymous firm-year row. It remains a documented dataset, but was removed from the final Tableau package along with the unsupported profile views.
 - Field definitions, provenance, and licensing: [`data/data_dictionary.md`](../data/data_dictionary.md) and [`data/README.md`](../data/README.md).
 - Official source: Ministry of Justice, [Legal aid statistics: October to December 2025 data files](https://www.gov.uk/government/statistics/legal-aid-statistics-october-to-december-2025-data-files), *Criminal legal aid data share data 2025*. The extract contains the `Solicitor firms` category only.
 
@@ -59,127 +65,21 @@ The values above are recalculated from the committed CSVs. The percentage compar
 
 ## Tableau workbook construction
 
-### 1. Start the workbook and connect the source
+### Tableau verification and approval
 
-1. Open Tableau Desktop and create a blank workbook.
-2. Select **Text File** and open `data/processed/legal_aid_firms_clean.csv`.
-3. Confirm Tableau detects the comma delimiter and UTF-8 text. Set `firm_id`, `financial_year`, and all categorical columns to **String**. Set workload/joiner fields to **Number (whole)**; set `*_fees_gbp` and `total_claim_fees_gbp` to **Number (decimal)**. Keep `Unknown` as a category; do not convert it to null.
-4. Create a second data source named **Annual reference** from `data/processed/legal_aid_stakeholder_metrics.csv`. Set `financial_year` to String, counts/workload/region count to whole number, share to decimal, and fees to decimal. Do not join it physically to the firm-level source; the different grains would duplicate annual totals.
-5. Save only as a Tableau workbook after instructor approval. Do not package or publish the pseudonymous firm-year rows to a public Tableau Server/Cloud project without checking the course and data-sharing requirements.
+The committed `companyscope_legal_aid_intelligence_final.twbx` is the verified submission workbook. The project owner manually opened it in Tableau Public, confirmed that all seven metrics render, and tested the Financial Year filter successfully. Automated structural checks confirmed that the workbook contains only the seven metric worksheets, one year filter, and the original template's metrics Hyper extract. The extract's 11 rows, eight column types, and all 77 metric values were checked against the source CSV. A template-normalized copy passed the official version-matched Tableau XSD; that check supplements, but does not replace, the successful manual Tableau test.
 
-### 2. Create calculated fields
+**Instructor approval of Tableau as the Power BI alternative is pending.**
 
-Create these calculated fields on the **firm-level source**. The filter-aware calculations should be the dashboard's KPI values; the annual reference CSV is the reconciliation source.
+To reproduce the visual verification, open `dashboard/companyscope_legal_aid_intelligence_final.twbx` in Tableau Public, confirm all seven trend views render, and change the Financial Year selection to verify that the trend views update. KPI cards and the 2023–24 → 2024–25 comparison remain fixed source references.
 
-**Financial Year Start**
+The dashboard's seven KPI cards and comparison are fixed source references; changing the financial-year filter does not recalculate them.
 
-```tableau
-INT(LEFT([financial_year], 4))
-```
+### Dashboard use in Tableau
 
-Set the default sort for `financial_year` to ascending by `Financial Year Start`.
-
-**Firms with Observation**
-
-```tableau
-COUNTD([firm_id])
-```
-
-**Medium Source-Category Firms**
-
-```tableau
-COUNTD(
-    IF STARTSWITH(LOWER(TRIM([firm_size_category])), "medium")
-    THEN [firm_id]
-    END
-)
-```
-
-**Medium Source-Category Share**
-
-```tableau
-COUNTD(
-    IF STARTSWITH(LOWER(TRIM([firm_size_category])), "medium")
-    THEN [firm_id]
-    END
-) / COUNTD([firm_id])
-```
-
-Format as Percentage with 2 decimal places. A dashboard filter changes the denominator to the currently selected subset; keep the filter state visible.
-
-**Total Claim Workload**
-
-```tableau
-SUM([total_claim_workload])
-```
-
-**Total Claim Fees GBP**
-
-```tableau
-SUM([total_claim_fees_gbp])
-```
-
-**Median Claim Fees per Firm-Year GBP**
-
-```tableau
-MEDIAN([total_claim_fees_gbp])
-```
-
-The source data has one row per firm-year, so this is the median across observed firm-year rows for the selected filters.
-
-**Regions with Known Value**
-
-```tableau
-COUNTD(
-    IF NOT ISNULL([region])
-       AND TRIM([region]) <> ""
-       AND [region] <> "Unknown"
-    THEN [region]
-    END
-)
-```
-
-### 3. Build worksheets
-
-Use the Obsidian background/surface palette below. Create these worksheets and hide worksheet titles; add presentation titles as dashboard text objects.
-
-1. **KPI — Firms with observation:** Text mark with `Firms with Observation` on Label. Format `#,##0`.
-2. **KPI — Medium source band firms:** Text mark with `Medium Source-Category Firms`; label explicitly **5–25 partners**. Format `#,##0`.
-3. **KPI — Medium source band share:** Text mark with `Medium Source-Category Share`; format `0.00%`.
-4. **KPI — Workload:** Text mark with `Total Claim Workload`; format `#,##0`.
-5. **KPI — Nominal fees:** Text mark with `Total Claim Fees GBP`; format GBP with 0 decimals on the card; tooltip retains cents/source precision.
-6. **KPI — Median nominal fees:** Text mark with `Median Claim Fees per Firm-Year GBP`; format GBP with 0 decimals on the card; tooltip retains cents/source precision.
-7. **KPI — Known regions:** Text mark with `Regions with Known Value`; format `#,##0`.
-8. **Annual firms with observation:** Line chart with discrete `financial_year` columns, ascending; `Firms with Observation` rows. Tooltip: year, metric, and source note.
-9. **Annual medium source band firms:** Separate line chart using the same year axis. Keep a separate scale rather than a dual axis with the total firm count.
-10. **Annual medium source band share:** Line chart; format percentage, 2 decimals. Annotate the exact source category meaning (5–25 partners).
-11. **Annual workload:** Column chart of `Total Claim Workload` by year, whole-number axis.
-12. **Annual total claim fees:** Column chart of `Total Claim Fees GBP` by year, GBP axis. Subtitle/axis: **Nominal GBP**.
-13. **Annual median firm-year fees:** Line chart of `Median Claim Fees per Firm-Year GBP` by year, GBP axis. Subtitle: **Nominal GBP**.
-14. **Region profile:** Horizontal bar chart of `COUNTD([firm_id])` by `region`, sorted descending for the selected year. Keep `Unknown` visible as a separate bar.
-15. **Source size profile:** Bar chart of `COUNTD([firm_id])` by `firm_size_category`, selected year. Preserve the full partner-band labels. Do not rename a source partner band as an employee band.
-16. **Year comparison table:** Use the Annual reference source. Filter `financial_year` to `2023-24` and `2024-25`; show the seven fields in the comparison table above. Add difference and relative-change columns only for count, workload, and nominal-fee measures. For share, show percentage-point difference. Leave relative-change blank for region count and share.
-
-For comparison-sheet calculations on the Annual reference source, use selected-year values (e.g. `SUM([total_claim_fees_gbp])`) after the year filter. Difference is current minus prior. Relative change is current divided by prior minus one. For medium share, calculate difference in percentage points; do not call it percent change.
-
-### 4. Assemble the dashboard
-
-1. Create a **Fixed Size** dashboard at `1440 × 1100` for an executive-room display; use tiled layout and 24 px outer padding.
-2. Set the canvas to `#090B12`. Use `#171B29` for cards and chart panels, `#9B87F5` for the primary series, and `#638BFF` for the secondary series. Use `#F4F4F8` for key text. Apply `#E8BD67` to the nominal-value/caveat callout; reserve error/success tokens for actual quality states, not positive/negative data movement.
-3. Add the header: **Public Legal Aid Firm Intelligence**; subtitle: **England & Wales · Criminal legal aid providers · 2014–15 to 2024–25**.
-4. Add a short context label below the title: **Source-defined solicitor firm-year observations; not all UK law firms and not a company target list.**
-5. Add the seven KPI cards in one evenly spaced band. For the initial view, set the year filter to `2024-25` and show the exact values in the Seven stakeholder metrics table above.
-6. Place the annual firm count, medium-band count, and medium-band share in the first trend row. Use separate axes/panels. Place workload, nominal total fees, and median nominal fees in a second row; do not overlay measures with different units or use a dual axis.
-7. Add a comparison panel for 2023–24 to 2024–25 and a compact context panel with the CompanyScope opportunity narrative. Put region and source-size profiles below the trends.
-8. Add a persistent footer: **Source: Ministry of Justice Criminal Legal Aid data share 2025. Firm size is measured in source partner-count bands; “Medium” is 5–25 partners, not 50–250 employees. Fees are nominal GBP. Counts and trends describe observed records only. Contains public sector information licensed under the Open Government Licence v3.0.** Link the official [release page](https://www.gov.uk/government/statistics/legal-aid-statistics-october-to-december-2025-data-files).
-
-### 5. Add interactive filters and actions
-
-1. Add `financial_year` as a **Single Value (dropdown)** filter for all seven KPI sheets and the Region Profile and Source Size Profile sheets. Set its initial value to `2024-25`. Use **Apply to Worksheets → Selected Worksheets** and leave the annual trend sheets and 2-year comparison table unfiltered so history remains visible.
-2. Add `region`, `constitution_type`, and `criminal_work_specialisation` filters. Apply these to the KPI, profile, and annual trend sheets. Keep `Unknown` available; label the filter as source quality/category, not a finding.
-3. Add `firm_size_category` only to the Source Size Profile sheet by default. If a user applies it to KPI cards, the KPI values become a filtered segment and the medium-share denominator changes; display the active selection and keep the partner-band warning adjacent.
-4. Add a **Filter Action** from the Region Profile to the KPI/profile sheets. Configure selecting a bar to filter, clearing selection to show all values. Keep the annual reference comparison table unchanged by this action.
-5. Add tooltips with source name, financial year, exact field/metric, filter scope, and nominal-fee caveat. Do not put product claims or inferred explanations in tooltips.
+- Use the financial-year dropdown to filter the seven annual trend views.
+- Read the KPI cards as 2024–25 values and the comparison as the fixed 2023–24 → 2024–25 change.
+- Keep the scope and limitations text visible when rearranging dashboard components.
 
 ## Visual identity and accessibility
 

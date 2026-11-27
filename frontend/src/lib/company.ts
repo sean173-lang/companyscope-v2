@@ -42,12 +42,65 @@ export type ResearchProgress = { stage: string; state: 'running' | 'completed' |
 
 const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8011/api/v1').replace(/\/$/, '')
 
+async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(input, init)
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new Error('CompanyScope could not reach the backend. Check the API connection and try again.')
+    }
+    throw error
+  }
+}
+
+function explainResearchFailure(message: string): string {
+  if (message.includes('registry_match_not_found')) {
+    return 'No unique Companies House match was found. Check the spelling and try the full registered company name, including PLC or Limited.'
+  }
+  if (message.includes('registry_match_ambiguous')) {
+    return 'Companies House found more than one matching company. Add more of the registered legal name to distinguish the company.'
+  }
+  if (message.includes('openai_rate_limited_429')) {
+    return 'OpenAI is temporarily rate-limited. Wait a moment before retrying the analysis.'
+  }
+  if (message.includes('openai_authentication_failed')) {
+    return 'OpenAI could not authorize the analysis request. Ask the workspace administrator to check provider configuration.'
+  }
+  if (message.includes('openai_provider_unavailable')) {
+    return 'OpenAI is temporarily unavailable. Wait a moment before retrying the analysis.'
+  }
+  if (message.includes('invalid_structured_response')) {
+    return 'The analysis provider returned a response CompanyScope could not verify. No report was saved; try again later.'
+  }
+  if (message.includes('companies_house_authentication_failed')) {
+    return 'Companies House rejected the registry request. Ask the workspace administrator to check provider configuration.'
+  }
+  if (message.includes('required_provider_not_configured')) {
+    return 'A required research provider is not configured. Ask the workspace administrator to check the Integration Center.'
+  }
+  if (message.includes('invalid_registry_record')) {
+    return 'Companies House returned an incomplete registry record. Check the company name and try again later.'
+  }
+  if (message.includes('Research completed but its results could not be saved')) {
+    return 'Research finished, but CompanyScope could not save the results. No report is available yet; contact the workspace administrator before retrying.'
+  }
+  if (message.includes('workspace access')) {
+    return 'Workspace access changed during research. Refresh your workspace and try again.'
+  }
+  if (message.includes('research_execution_failed') || message.includes('internal_error')) {
+    return 'CompanyScope could not complete this research run. Try again later; no successful result was saved.'
+  }
+  return message || 'Company research could not be completed. Check the company details and try again.'
+}
+
 async function jsonRequest<T>(path: string, token: string, workspaceId: string): Promise<T> {
-  const response = await fetch(`${apiBaseUrl}${path}`, {
+  const response = await apiFetch(`${apiBaseUrl}${path}`, {
     headers: { Accept: 'application/json', Authorization: `Bearer ${token}`, 'X-Workspace-ID': workspaceId },
     cache: 'no-store',
   })
   if (response.status === 401) throw new Error('Your sign-in expired. Sign in again to continue.')
+  if (response.status === 403) throw new Error('You do not have access to this workspace. Select an active workspace and try again.')
+  if (response.status === 404) throw new Error('This saved company profile is no longer available in the selected workspace.')
   if (!response.ok) throw new Error('CompanyScope could not load this workspace data. Try again shortly.')
   return (await response.json()) as T
 }
@@ -67,7 +120,7 @@ export async function streamResearch(
   request: { company_name: string; jurisdiction: 'GB' | 'DE'; confirm_external_request: true },
   onProgress: (progress: ResearchProgress) => void,
 ): Promise<ResearchResponse> {
-  const response = await fetch(`${apiBaseUrl}/research/stream`, {
+  const response = await apiFetch(`${apiBaseUrl}/research/stream`, {
     method: 'POST',
     headers: {
       Accept: 'text/event-stream',
@@ -94,7 +147,9 @@ export async function streamResearch(
     const payload = JSON.parse(data) as ResearchProgress | ResearchResponse | { message?: string }
     if (event === 'stage') onProgress(payload as ResearchProgress)
     if (event === 'result') result = payload as ResearchResponse
-    if (event === 'error') throw new Error((payload as { message?: string }).message || 'Research could not be completed.')
+    if (event === 'error') {
+      throw new Error(explainResearchFailure((payload as { message?: string }).message || ''))
+    }
   }
   try {
     while (true) {

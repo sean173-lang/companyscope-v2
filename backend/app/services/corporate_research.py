@@ -114,6 +114,65 @@ def _normal_name(value: str) -> str:
     return " ".join(re.findall(r"[\w]+", value.casefold(), flags=re.UNICODE))
 
 
+_LEGAL_NAME_SUFFIXES = (
+    ("public", "limited", "company"),
+    ("limited", "liability", "partnership"),
+    ("community", "interest", "company"),
+    ("limited", "partnership"),
+    ("plc",),
+    ("limited",),
+    ("ltd",),
+    ("llp",),
+    ("cic",),
+    ("lp",),
+)
+
+
+def _legal_name_key(value: str) -> str:
+    """Normalize a UK legal name while ignoring a recognized trailing entity suffix."""
+    tokens = _normal_name(value).split()
+    changed = True
+    while tokens and changed:
+        changed = False
+        for suffix in _LEGAL_NAME_SUFFIXES:
+            if len(tokens) > len(suffix) and tuple(tokens[-len(suffix) :]) == suffix:
+                del tokens[-len(suffix) :]
+                changed = True
+                break
+    return " ".join(tokens)
+
+
+def _match_companies_house_candidate(
+    items: list[dict[str, Any]], company_name: str
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Resolve exact legal names first, then unique suffix-insensitive names."""
+    candidates: dict[str, dict[str, Any]] = {}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        company_number = str(item.get("company_number", "")).strip()
+        title = str(item.get("title", "")).strip()
+        if company_number and title:
+            candidates.setdefault(company_number, item)
+
+    requested = _normal_name(company_name)
+    exact = [item for item in candidates.values() if _normal_name(str(item["title"])) == requested]
+    if len(exact) == 1:
+        return exact[0], None
+    if len(exact) > 1:
+        return None, "registry_match_ambiguous"
+
+    requested_key = _legal_name_key(company_name)
+    equivalent = [
+        item for item in candidates.values() if _legal_name_key(str(item["title"])) == requested_key
+    ]
+    if len(equivalent) == 1:
+        return equivalent[0], None
+    if len(equivalent) > 1:
+        return None, "registry_match_ambiguous"
+    return None, "registry_match_not_found"
+
+
 def _safe_url(value: str) -> str | None:
     try:
         parsed = urlsplit(value)
@@ -350,24 +409,19 @@ async def _registry_research(
                 method="GET",
                 url="https://api.company-information.service.gov.uk/search/companies",
                 headers={"Authorization": authorization},
-                params={"q": company_name, "items_per_page": "5"},
+                params={"q": company_name, "items_per_page": "20"},
             )
             events.append(search_event)
             items = search.get("items", [])
-            exact = (
-                [
-                    item
-                    for item in items
-                    if isinstance(item, dict)
-                    and _normal_name(str(item.get("title", ""))) == _normal_name(company_name)
-                ]
-                if isinstance(items, list)
-                else []
+            candidate, match_error = _match_companies_house_candidate(
+                items if isinstance(items, list) else [], company_name
             )
-            if len(exact) != 1:
-                code = "registry_match_not_found" if not exact else "registry_match_ambiguous"
-                raise ResearchExecutionError(404 if not exact else 409, code, events)
-            company_number = str(exact[0].get("company_number", "")).strip()
+            if candidate is None:
+                code = match_error or "registry_match_not_found"
+                raise ResearchExecutionError(
+                    404 if code == "registry_match_not_found" else 409, code, events
+                )
+            company_number = str(candidate.get("company_number", "")).strip()
             if not re.fullmatch(r"[A-Za-z0-9]{1,16}", company_number):
                 raise ResearchExecutionError(502, "invalid_registry_record", events)
             try:

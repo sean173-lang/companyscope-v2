@@ -1,0 +1,63 @@
+{
+  "investigated_at_utc": "2026-11-27T23:38:21Z",
+  "latest_failed_frontend_search": {
+    "trace_id": "c96d35d2-6363-4e1c-a8a9-4f263422c0ba",
+    "trace_started_at_utc": "2026-11-27T23:28:04.560559Z",
+    "trace_status": "error",
+    "error_code": "registry_match_not_found",
+    "provider_usage": [
+      {
+        "provider": "companies_house",
+        "operation": "company_search",
+        "succeeded": true
+      }
+    ],
+    "companies_house_profile_requested": false,
+    "tavily_requested": false,
+    "openai_requested": false,
+    "persistence_attempted": false,
+    "input_name_policy": "LangSmith retains only a SHA-256 company-name hash; the literal failed query is not recoverable."
+  },
+  "workspace_after_failure": {
+    "companies": 1,
+    "research_runs": 1,
+    "snapshots": 1,
+    "reports": 1,
+    "findings": 4,
+    "sources": 6,
+    "tesco_records_preserved": true
+  },
+  "root_cause": "Companies House search was successful, but the resolver required exact normalized name equality. A common name or a name without its registered legal suffix could therefore yield registry_match_not_found before profile lookup.",
+  "fix": "Request up to 20 ranked candidates, retain exact-name priority, then accept only one unique candidate equal after stripping a recognized trailing UK legal suffix. Multiple normalized matches remain an explicit ambiguity; there is no weak fuzzy auto-selection.",
+  "minimal_live_diagnostics": [
+    {
+      "input": "Rolls-Royce Holdings plc",
+      "matched_registry_name": "ROLLS-ROYCE HOLDINGS PLC",
+      "company_number": "07524813",
+      "companies_house_search_and_profile": "succeeded",
+      "openai_model": "gpt-4o-mini",
+      "openai_structured_output": "valid",
+      "finding_count": 3,
+      "input_tokens": 475,
+      "output_tokens": 240
+    },
+    {
+      "input": "Vodafone",
+      "matched_registry_name": "VODAFONE LIMITED",
+      "company_number": "01471587",
+      "companies_house_search_and_profile": "succeeded",
+      "openai_model": "gpt-4o-mini",
+      "openai_structured_output": "valid",
+      "finding_count": 3,
+      "input_tokens": 465,
+      "output_tokens": 253
+    }
+  ],
+  "diagnostic_scope": {
+    "tavily_requests": 0,
+    "database_writes": 0,
+    "full_research_pipeline_runs": 0,
+    "diagnostic_langsmith_traces": 0
+  },
+  "secrets_or_tokens_saved": false
+}

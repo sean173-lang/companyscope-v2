@@ -88,3 +88,7 @@ scripts/        Local developer scripts
 See [docs/architecture.md](docs/architecture.md), [docs/product_roadmap.md](docs/product_roadmap.md), and [AGENTS.md](AGENTS.md) for project guidance.
 
 Database schema, migration, role, and hosted Supabase guidance is in [docs/database_schema.md](docs/database_schema.md) and [docs/supabase_setup.md](docs/supabase_setup.md). The one-off local seed script is restricted to a local host; the repeatable smoke script additionally requires an explicit opt-in and a `_test` database. Neither script creates real company data.
+
+## Round 1 research and dataset
+
+The Round 1 sector research, opportunities/risks, and evaluated use cases are in [`research/`](research/). A real public Ministry of Justice legal-sector dataset, its clean Tableau/Power BI extracts, provenance/licensing, data dictionary, and reproducible scripts are in [`data/`](data/README.md). These are research deliverables; they do not change the live database. Dataset observations are clearly separated from product assumptions and hypothetical validation scenarios.

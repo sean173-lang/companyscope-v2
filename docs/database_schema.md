@@ -65,10 +65,12 @@ Keep both DSNs out of frontend settings. Use ignored `backend/.env` locally or m
 Conceptual role shape for an approved administrator workflow (not executed by this phase):
 
 ```sql
-CREATE ROLE companyscope_migrator LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+CREATE ROLE companyscope_migrator LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
 GRANT USAGE, CREATE ON SCHEMA public TO companyscope_migrator;
-CREATE ROLE companyscope_app LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+CREATE ROLE companyscope_app LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
 GRANT USAGE ON SCHEMA public TO companyscope_app;
+REVOKE CREATE ON SCHEMA public FROM companyscope_app;
+GRANT CONNECT ON DATABASE postgres TO companyscope_migrator, companyscope_app;
 ```
 
 Choose passwords through an approved secret manager. Create/own application tables with `companyscope_migrator`. The migration grants table-specific DML to `companyscope_app` only when the app role and Supabase Auth's `auth.uid()` function exist. Workspace memberships are read-only to the app role; snapshots, sources, reports, changes, usage, and audit records are append-only. Do not run migrations as the application role.
@@ -89,4 +91,4 @@ Run the sanitized role preflight after configuring and migrating the database:
 
 It exits with a generic pass/fail result and never prints a role name, DSN, password, or database exception detail.
 
-The migration is compatible with PostgreSQL 17 and declares no extension dependency. It uses PostgreSQL built-ins for UUID, JSON, timestamps, indexes, checks, composite foreign keys, and RLS; `gen_random_uuid()` is built into PostgreSQL 13 and later. No live PostgreSQL or Supabase integration was available during preparation. See [Supabase setup](supabase_setup.md) and [PostgreSQL integration testing](postgres_integration_testing.md) for secure connection and testing instructions.
+The interactive role bootstrap is [`backend/scripts/provision_supabase_roles.py`](../backend/scripts/provision_supabase_roles.py). It is project-ref restricted, TLS-verifies with the Supabase CA, defaults to read-only `--dry-run`, and requires `--apply` plus typing the project-ref confirmation before provisioning. It creates no application tables or table grants. No live PostgreSQL or Supabase changes have been made. See [Supabase setup](supabase_setup.md) and [PostgreSQL integration testing](postgres_integration_testing.md) for secure connection and testing instructions.

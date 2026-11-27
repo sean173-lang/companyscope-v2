@@ -2,17 +2,17 @@
 
 from sqlalchemy import Connection, text
 
-RUNTIME_ROLE_IS_SAFE = text(
-    """
+RUNTIME_ROLE_IS_SAFE_SQL = """
     SELECT NOT (
         r.rolsuper
         OR r.rolbypassrls
+        OR r.rolcreatedb
+        OR r.rolcreaterole
+        OR r.rolreplication
+        OR r.rolinherit
+        OR has_schema_privilege(r.oid, 'public', 'CREATE')
         OR EXISTS (
-            SELECT 1
-            FROM pg_roles AS privileged
-            WHERE privileged.oid <> r.oid
-              AND (privileged.rolsuper OR privileged.rolbypassrls)
-              AND pg_has_role(r.oid, privileged.oid, 'MEMBER')
+            SELECT 1 FROM pg_auth_members AS membership WHERE membership.member = r.oid
         )
         OR EXISTS (
             SELECT 1
@@ -26,7 +26,7 @@ RUNTIME_ROLE_IS_SAFE = text(
     FROM pg_roles AS r
     WHERE r.rolname = current_user
     """
-)
+RUNTIME_ROLE_IS_SAFE = text(RUNTIME_ROLE_IS_SAFE_SQL)
 
 
 def runtime_role_is_safe(connection: Connection) -> bool:

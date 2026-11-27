@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import getpass
 import os
-import tempfile
 from pathlib import Path
 
-from sqlalchemy.engine import URL
+from app.core.database_env import write_database_env
 
 
 def ask(label: str, default: str | None = None) -> str:
@@ -18,56 +17,39 @@ def ask(label: str, default: str | None = None) -> str:
     return value
 
 
-def make_dsn(host: str, port: int, database: str, username: str, password: str) -> str:
-    return URL.create(
-        "postgresql+psycopg",
-        username=username,
-        password=password,
-        host=host,
-        port=port,
-        database=database,
-    ).render_as_string(hide_password=False)
-
-
 def main() -> None:
     if not os.isatty(0):
         raise SystemExit("Run this setup helper in a private interactive terminal.")
 
     backend_dir = Path(__file__).resolve().parents[1]
-    env_path = backend_dir / ".env"
     host = ask("Database host")
     port = int(ask("Database port", "5432"))
     database = ask("Database name", "postgres")
-    sslmode = ask("PostgreSQL sslmode", "verify-full")
-    sslrootcert = ask("Absolute path to database CA certificate (optional)")
+    sslrootcert = ask("Absolute path to database CA certificate")
     app_user = ask("Least-privilege runtime login", "companyscope_app")
     app_password = getpass.getpass("Runtime database password (hidden): ")
     migration_user = ask("Privileged migration login", "companyscope_migrator")
     migration_password = getpass.getpass("Migration database password (hidden): ")
 
-    updates = {
-        "COMPANYSCOPE_DATABASE_URL": make_dsn(host, port, database, app_user, app_password),
-        "COMPANYSCOPE_MIGRATION_DATABASE_URL": make_dsn(
-            host, port, database, migration_user, migration_password
-        ),
-        "COMPANYSCOPE_DATABASE_SSLMODE": sslmode,
-        "COMPANYSCOPE_DATABASE_SSLROOTCERT": sslrootcert,
-    }
-    existing = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
-    keys = set(updates)
-    preserved = [line for line in existing if not any(line.startswith(f"{key}=") for key in keys)]
-    content = "\n".join([*preserved, *(f"{key}={value}" for key, value in updates.items()), ""])
-
-    fd, temporary_name = tempfile.mkstemp(prefix=".env.", dir=backend_dir, text=True)
     try:
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as temporary:
-            temporary.write(content)
-        os.replace(temporary_name, env_path)
-        os.chmod(env_path, 0o600)
-    finally:
-        if os.path.exists(temporary_name):
-            os.unlink(temporary_name)
+        certificate_path = Path(sslrootcert).expanduser().resolve(strict=True)
+        if not certificate_path.is_file():
+            raise ValueError
+        write_database_env(
+            backend_dir,
+            host=host,
+            port=port,
+            database=database,
+            runtime_username=app_user,
+            runtime_password=app_password,
+            migration_username=migration_user,
+            migration_password=migration_password,
+            sslrootcert=certificate_path,
+        )
+    except Exception:
+        raise SystemExit(
+            "Could not securely update backend/.env; no settings were reported."
+        ) from None
     print("Database settings saved to backend/.env with owner-only permissions.")
 
 

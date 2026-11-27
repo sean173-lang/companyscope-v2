@@ -1,0 +1,40 @@
+{
+  "attempted_at_utc": "2026-11-27T21:49:49Z",
+  "outer_n8n_http_status": 500,
+  "provider_execution": {
+    "companies_house_search": "succeeded",
+    "companies_house_profile": "succeeded",
+    "tavily_basic_search": "succeeded",
+    "openai_structured_analysis": "succeeded",
+    "openai_model_from_active_backend_configuration": "gpt-4o-mini",
+    "openai_input_tokens": 2066,
+    "openai_output_tokens": 571
+  },
+  "langsmith": {
+    "trace_id": "28cd47af-2716-400a-980f-83650df9295e",
+    "tesco_name_hash_match": true,
+    "status": "succeeded",
+    "finding_count": 5,
+    "trace_read_back": true
+  },
+  "workspace_persistence": {
+    "companies": 0,
+    "research_runs": 0,
+    "snapshots": 0,
+    "sources": 0,
+    "findings": 0,
+    "reports": 0,
+    "provider_usage_rows": 4
+  },
+  "root_cause": {
+    "sqlstate": "42501",
+    "denied_relation": "public.finding_sources",
+    "operation": "UPDATE locator after INSERT",
+    "runtime_role_update_privilege": false,
+    "backend_error_handler_status": 503,
+    "n8n_converted_error_to": 500
+  },
+  "fix": "Set quote-hash locators during the original FindingSource INSERT; no runtime grant or schema migration required.",
+  "synthetic_runtime_role_replay": "persistence flush succeeded and transaction was rolled back",
+  "secrets_or_tokens_saved": false
+}

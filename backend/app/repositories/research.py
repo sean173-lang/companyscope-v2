@@ -104,7 +104,12 @@ class ResearchRepository:
         session.add(finding)
         session.flush()
         session.add_all(
-            FindingSource(workspace_id=workspace_id, finding_id=finding.id, source_id=source_id)
+            FindingSource(
+                workspace_id=workspace_id,
+                finding_id=finding.id,
+                source_id=source_id,
+                locator=payload.source_locators.get(source_id),
+            )
             for source_id in sorted(source_ids, key=str)
         )
         session.flush()

@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta, timezone
+from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
@@ -75,6 +76,27 @@ def test_verification_states_are_explicit() -> None:
     }
     finding = FindingCreate(claim="The company is active", category="status")
     assert finding.verification_state is VerificationState.UNVERIFIED
+
+
+def test_finding_source_locators_are_insertable_and_must_match_source_references() -> None:
+    source_id = uuid4()
+    locator = "quote-sha256:" + "a" * 64
+    finding = FindingCreate(
+        claim="A supported claim",
+        category="status",
+        verification_state="supported",
+        sources=[source_id],
+        source_locators={source_id: locator},
+    )
+    assert finding.source_locators == {source_id: locator}
+
+    with pytest.raises(ValidationError, match="only reference listed sources"):
+        FindingCreate(
+            claim="A supported claim",
+            category="status",
+            sources=[],
+            source_locators={source_id: locator},
+        )
 
 
 def test_database_url_is_not_repr_or_serialized() -> None:

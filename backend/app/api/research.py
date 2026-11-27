@@ -3,6 +3,8 @@
 import asyncio
 import hashlib
 import json
+import logging
+import re
 import secrets
 import uuid
 from datetime import UTC, date, datetime, timedelta
@@ -23,7 +25,6 @@ from app.models import (
     CompanySnapshot,
     CorporateChange,
     Finding,
-    FindingSource,
     Report,
     ResearchRun,
     Source,
@@ -58,6 +59,21 @@ research_router = APIRouter(prefix="/research", tags=["corporate research"])
 research_repository = ResearchRepository()
 snapshot_repository = SnapshotRepository()
 report_repository = ReportRepository()
+logger = logging.getLogger("companyscope.api")
+
+
+def _safe_persistence_log_fields(exc: Exception) -> dict[str, str]:
+    """Return SQL diagnostics without SQL text, parameters, or provider payloads."""
+    fields = {"error_code": "persistence_failed", "exception_type": type(exc).__name__}
+    original = getattr(exc, "orig", None)
+    diagnostic = getattr(original, "diag", None)
+    sqlstate = getattr(original, "sqlstate", None) or getattr(original, "pgcode", None)
+    relation = getattr(diagnostic, "table_name", None) if diagnostic else None
+    if isinstance(sqlstate, str) and re.fullmatch(r"[0-9A-Z]{5}", sqlstate):
+        fields["sqlstate"] = sqlstate
+    if isinstance(relation, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,79}", relation):
+        fields["database_relation"] = relation
+    return fields
 
 
 @research_router.post("/execution-grants", response_model=ResearchExecutionGrantResponse)
@@ -302,18 +318,12 @@ def _persist_research(
                 ),
                 reasoning=finding_data["reasoning"],
                 sources=[source_ids[index] for index in referenced],
+                source_locators={
+                    source_ids[index]: f"quote-sha256:{finding_data['quote_hashes'][index]}"
+                    for index in referenced
+                },
             ),
         )
-        for index in referenced:
-            link = session.scalar(
-                select(FindingSource).where(
-                    FindingSource.workspace_id == context.workspace_id,
-                    FindingSource.finding_id == finding.id,
-                    FindingSource.source_id == source_ids[index],
-                )
-            )
-            if link is not None:
-                link.locator = f"quote-sha256:{finding_data['quote_hashes'][index]}"
         findings.append(finding)
 
     snapshot_data = {
@@ -438,6 +448,7 @@ async def run_corporate_research(
         context.session.commit()
     except Exception as exc:
         context.session.rollback()
+        logger.error("Research persistence failed", extra=_safe_persistence_log_fields(exc))
         # The current transaction's authenticated user context is cleared by rollback.
         # Re-establish it and re-check active membership before recording provider usage.
         try:

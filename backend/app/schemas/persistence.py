@@ -117,6 +117,13 @@ class FindingCreate(StrictModel):
     confidence: Decimal | None = Field(default=None, ge=0, le=1)
     reasoning: str | None = None
     sources: list[uuid.UUID] = Field(default_factory=list)
+    source_locators: dict[uuid.UUID, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def locators_must_reference_sources(self) -> "FindingCreate":
+        if not set(self.source_locators).issubset(self.sources):
+            raise ValueError("source_locators may only reference listed sources")
+        return self
 
 
 class ReportCreate(StrictModel):

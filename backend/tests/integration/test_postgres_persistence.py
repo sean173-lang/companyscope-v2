@@ -110,6 +110,7 @@ def test_research_evidence_report_and_usage_persist(admin_engine, records) -> No
                 category="test",
                 verification_state="supported",
                 sources=[source_id],
+                source_locators={source_id: "quote-sha256:" + "a" * 64},
             ),
         )
         finding_id = finding.id
@@ -148,9 +149,10 @@ def test_research_evidence_report_and_usage_persist(admin_engine, records) -> No
         assert session.get(Source, source_id) is not None
         assert session.get(Finding, finding_id).verification_state == "supported"
         finding_source = session.scalar(
-            select(FindingSource.id).where(FindingSource.finding_id == finding_id)
+            select(FindingSource).where(FindingSource.finding_id == finding_id)
         )
         assert finding_source is not None
+        assert finding_source.locator == "quote-sha256:" + "a" * 64
         assert session.get(Report, report_id).version == 1
         assert session.scalar(select(ReportFinding.id).where(ReportFinding.report_id == report_id))
         usage = session.scalar(select(ApiUsage).where(ApiUsage.research_run_id == run_id))

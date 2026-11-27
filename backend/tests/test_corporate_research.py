@@ -22,6 +22,7 @@ from app.services.corporate_research import (
     _finish_trace,
     _json_request,
     _normal_name,
+    _openai_error_code,
     _registry_research,
     _safe_url,
     classify_model_findings,
@@ -272,6 +273,23 @@ def test_provider_authentication_failure_is_classified_and_records_provider() ->
     assert error.usage_events[0].operation == "company_search"
     assert error.usage_events[0].error_code == "authentication_failed_403"
     assert "sensitive authentication diagnostic" not in repr(error)
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        (400, "openai_request_failed_400"),
+        (401, "openai_authentication_failed_401"),
+        (403, "openai_authentication_failed_403"),
+        (429, "openai_rate_limited_429"),
+        (503, "openai_provider_unavailable_503"),
+        (None, "openai_provider_client_error"),
+    ],
+)
+def test_openai_failure_classification_retains_status_without_provider_body(
+    status: int | None, expected: str
+) -> None:
+    assert _openai_error_code(status) == expected
 
 
 def test_missing_providers_fail_before_external_execution_or_trace(monkeypatch) -> None:

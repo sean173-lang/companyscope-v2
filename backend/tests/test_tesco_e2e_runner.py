@@ -12,6 +12,8 @@ load_supabase_config = _runner["load_supabase_config"]
 sign_in_for_access_token = _runner["sign_in_for_access_token"]
 verify_workspace = _runner["verify_workspace"]
 sanitize_response = _runner["sanitize_response"]
+extract_research_response = _runner["extract_research_response"]
+response_shape = _runner["response_shape"]
 issue_execution_grant = _runner["issue_execution_grant"]
 sanitized_evidence = _runner["sanitized_evidence"]
 safe_error_code = _runner["safe_error_code"]
@@ -165,6 +167,51 @@ def test_workflow_forwards_capability_without_authorization_header() -> None:
     assert "execution_token" in request_node["parameters"]["jsonBody"]
     code_node = next(node for node in workflow["nodes"] if node["type"] == "n8n-nodes-base.code")
     assert "Authorization" not in code_node["parameters"]["jsCode"]
+    node_names = {node["name"] for node in workflow["nodes"]}
+    edges = [
+        edge["node"]
+        for groups in workflow["connections"].values()
+        for branches in groups.values()
+        for branch in branches
+        for edge in branch
+    ]
+    assert set(edges) <= node_names
+    assert "Run One-Time Authorized FastAPI Research" in edges
+    assert workflow["connections"]["Validate Research Request"]["main"][0][0]["node"] == (
+        "Run One-Time Authorized FastAPI Research"
+    )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {"company_id": "c", "research_run_id": "r", "snapshot_id": "s", "report_id": "p"},
+        [{"company_id": "c", "research_run_id": "r", "snapshot_id": "s", "report_id": "p"}],
+        {
+            "body": {
+                "data": {
+                    "company_id": "c",
+                    "research_run_id": "r",
+                    "snapshot_id": "s",
+                    "report_id": "p",
+                }
+            }
+        },
+    ],
+)
+def test_runner_unwraps_direct_and_single_result_n8n_envelopes(value) -> None:
+    result = extract_research_response(value)
+    assert result is not None
+    assert set(("company_id", "research_run_id", "snapshot_id", "report_id")) <= set(result)
+
+
+def test_runner_rejects_validator_only_output_without_printing_capability() -> None:
+    capability = "one-time-capability-value-that-must-not-be-printed"
+    output = {"execution_token": capability}
+    assert extract_research_response(output) is None
+    description = response_shape(output)
+    assert "execution_token" in description
+    assert capability not in description
 
 
 def test_response_sanitizer_redacts_tokens_and_sensitive_fields() -> None:
@@ -228,6 +275,27 @@ def test_safe_error_code_only_returns_bounded_code_and_not_response_message() ->
     )
     assert safe_error_code(response) == "authentication_failed"
     assert "sensitive diagnostic" not in repr(safe_error_code(response))
+
+
+def test_safe_error_code_extracts_nested_fastapi_code_from_n8n_error() -> None:
+    response = httpx.Response(
+        500,
+        json={
+            "error": {
+                "code": "http_error",
+                "message": json.dumps(
+                    {
+                        "error": {
+                            "code": "provider_request_failed",
+                            "message": "provider response body must remain suppressed",
+                        }
+                    }
+                ),
+            }
+        },
+    )
+    assert safe_error_code(response) == "provider_request_failed"
+    assert "provider response body" not in repr(safe_error_code(response))
 
 
 def test_n8n_disables_all_execution_data_saving() -> None:

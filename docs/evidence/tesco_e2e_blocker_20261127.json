@@ -1,0 +1,39 @@
+{
+  "checked_at_utc": "2026-11-27T20:00:44Z",
+  "execution_status": "did_not_reach_fastapi_research",
+  "scope": "CompanyScope workspace Tesco PLC / GB",
+  "grant": {
+    "matching_grants": 1,
+    "consumed": 0,
+    "unused_unexpired": 0,
+    "latest_created_at_utc": "2026-11-27T19:57:14.931Z",
+    "latest_consumed_at_utc": null
+  },
+  "persisted_records": {
+    "matching_companies": 0,
+    "research_runs": 0,
+    "snapshots": 0,
+    "sources": 0,
+    "findings": 0,
+    "reports": 0,
+    "api_usage_rows": 0
+  },
+  "langsmith": {
+    "read_only_query_succeeded": true,
+    "matching_research_traces_since_2026_11_27T19_55_00Z": 0
+  },
+  "n8n_workflow": {
+    "secure_workflow_present": true,
+    "validator_has_fastapi_edge": false,
+    "response_mode": "lastNode",
+    "result": "The FastAPI HTTP node was unreachable from the validator node."
+  },
+  "response_diagnosis": {
+    "execution_payload_retained": false,
+    "actual_response_body_inspected": false,
+    "expected_last_node_output": "validator JSON containing execution_token only",
+    "basis": "Inferred from the imported workflow graph and lastNode response mode; token value was not retained or inspected."
+  },
+  "provider_requests_for_this_attempt": 0,
+  "secrets_or_tokens_saved": false
+}

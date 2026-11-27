@@ -1,0 +1,72 @@
+{
+  "checked_at_utc": "2026-11-27T20:19:31Z",
+  "attempt_time_utc": "2026-11-27T20:14:17Z",
+  "execution_status": "research_failed_during_structured_analysis",
+  "grant": {
+    "issued": true,
+    "consumed": true,
+    "consumed_at_utc": "2026-11-27T20:14:18.167142Z"
+  },
+  "provider_usage": [
+    {
+      "provider": "companies_house",
+      "operation": "company_search",
+      "succeeded": true,
+      "records": 1,
+      "estimated_cost": null
+    },
+    {
+      "provider": "companies_house",
+      "operation": "company_profile",
+      "succeeded": true,
+      "records": 1,
+      "estimated_cost": null
+    },
+    {
+      "provider": "tavily",
+      "operation": "public_web_search",
+      "succeeded": true,
+      "records": 1,
+      "estimated_cost": null
+    },
+    {
+      "provider": "openai",
+      "operation": "structured_analysis",
+      "succeeded": false,
+      "error_code": "provider_request_failed",
+      "upstream_http_status": null,
+      "input_tokens": null,
+      "output_tokens": null,
+      "estimated_cost": null
+    }
+  ],
+  "persisted_research": {
+    "companies": 0,
+    "research_runs": 0,
+    "snapshots": 0,
+    "sources": 0,
+    "findings": 0,
+    "reports": 0
+  },
+  "langsmith": {
+    "trace_id": "23e2b56e-c662-4848-8e97-cad5492dafd7",
+    "trace_read_back": true,
+    "status": "failed",
+    "error_code": "provider_request_failed",
+    "finding_count": 0
+  },
+  "n8n_workflow": {
+    "fastapi_node_reachable": true,
+    "http_error_passthrough": false,
+    "runner_received_http_status": 500,
+    "raw_execution_payload_retained": true,
+    "retained_field_names": ["body", "data", "error", "execution_token", "message"],
+    "research_result_id_fields_present": false,
+    "one_time_capability_field_present": true,
+    "one_time_capability_value_retained": true,
+    "supabase_authorization_field_present": false,
+    "capability_consumed_before_persistence": true
+  },
+  "diagnostic_limit": "The prior backend usage record kept a generic OpenAI error code and did not retain the upstream status or provider response body. The exact OpenAI rejection reason cannot be recovered without repeating the request, which was not done.",
+  "secrets_or_tokens_saved": false
+}

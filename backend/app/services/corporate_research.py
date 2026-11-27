@@ -610,6 +610,19 @@ def _analysis_schema() -> dict[str, Any]:
     }
 
 
+def _openai_error_code(status: int | None) -> str:
+    """Keep upstream status classification while excluding provider response text."""
+    if status == 429:
+        return "openai_rate_limited_429"
+    if status in {401, 403}:
+        return f"openai_authentication_failed_{status}"
+    if status is not None and status >= 500:
+        return f"openai_provider_unavailable_{status}"
+    if status is not None:
+        return f"openai_request_failed_{status}"
+    return "openai_provider_client_error"
+
+
 async def _openai_analysis(
     company: dict[str, Any],
     sources: list[EvidenceMaterial],
@@ -682,12 +695,7 @@ async def _openai_analysis(
         raise
     except APIError as exc:
         status = getattr(exc, "status_code", None)
-        if status == 429:
-            error_code = "rate_limited"
-        elif status and status >= 500:
-            error_code = "provider_unavailable"
-        else:
-            error_code = "provider_request_failed"
+        error_code = _openai_error_code(status)
         event = _event(
             "openai", "structured_analysis", started, succeeded=False, error_code=error_code
         )

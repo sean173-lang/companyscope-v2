@@ -186,19 +186,95 @@ def sanitize_response(value: Any, access_token: str) -> Any:
     return value
 
 
+RESEARCH_RESPONSE_IDS = ("company_id", "research_run_id", "snapshot_id", "report_id")
+
+
+def extract_research_response(value: Any, *, depth: int = 0) -> dict[str, Any] | None:
+    """Unwrap n8n's single-item/webhook envelopes without accepting non-results."""
+    if depth > 4:
+        return None
+    if isinstance(value, list):
+        return extract_research_response(value[0], depth=depth + 1) if len(value) == 1 else None
+    if not isinstance(value, dict):
+        return None
+    if all(field in value for field in RESEARCH_RESPONSE_IDS):
+        return value
+    for key in ("body", "data", "response"):
+        nested = value.get(key)
+        if isinstance(nested, str):
+            try:
+                nested = json.loads(nested)
+            except ValueError:
+                continue
+        if isinstance(nested, (dict, list)):
+            result = extract_research_response(nested, depth=depth + 1)
+            if result is not None:
+                return result
+    return None
+
+
+def response_shape(value: Any) -> str:
+    """Describe only safe response structure; never print token values or bodies."""
+    if isinstance(value, dict):
+        safe_keys = {
+            "company_id",
+            "research_run_id",
+            "snapshot_id",
+            "report_id",
+            "execution_token",
+            "body",
+            "data",
+            "response",
+            "message",
+            "error",
+        }
+        keys = sorted(str(key) for key in value if str(key).lower() in safe_keys)
+        return f"object with {len(value)} fields; recognized fields={keys}"
+    if isinstance(value, list):
+        return f"array with {len(value)} items"
+    return type(value).__name__
+
+
 def safe_error_code(response: httpx.Response) -> str | None:
-    """Extract only a bounded machine code; never emit provider response bodies."""
+    """Extract only a bounded machine code from common FastAPI/n8n error envelopes."""
     try:
         payload = response.json()
     except ValueError:
         return None
-    if not isinstance(payload, dict):
+
+    def find_code(value: Any, depth: int = 0) -> str | None:
+        if depth > 5:
+            return None
+        if isinstance(value, dict):
+            for key in ("code", "errorCode"):
+                code = value.get(key)
+                if (
+                    isinstance(code, str)
+                    and re.fullmatch(r"[a-zA-Z0-9_.-]{1,80}", code)
+                    and code not in {"http_error", "internal_error"}
+                ):
+                    return code
+            for key in ("error", "body", "data", "response", "cause", "message"):
+                found = find_code(value.get(key), depth + 1)
+                if found:
+                    return found
+        elif isinstance(value, list) and len(value) == 1:
+            return find_code(value[0], depth + 1)
+        elif isinstance(value, str):
+            try:
+                parsed = json.loads(value)
+            except ValueError:
+                parsed = None
+            if isinstance(parsed, (dict, list)):
+                found = find_code(parsed, depth + 1)
+                if found:
+                    return found
+            match = re.search(r"\(([a-zA-Z0-9_.-]{1,80})\)", value)
+            if match and match.group(1) not in {"http_error", "internal_error"}:
+                return match.group(1)
         return None
-    error = payload.get("error")
-    code = error.get("code") if isinstance(error, dict) else None
-    if isinstance(code, str) and re.fullmatch(r"[a-zA-Z0-9_.-]{1,80}", code):
-        return code
-    return None
+
+    return find_code(payload)
 
 
 def verify_persisted_result(payload: dict[str, Any], access_token: str) -> dict[str, Any]:
@@ -505,22 +581,23 @@ def main() -> int:
                 )
                 return 1
             try:
-                output = sanitize_response(response.json(), access_token)
+                raw_response = response.json()
             except ValueError:
                 print(
                     "Research request returned a non-JSON response; response body was suppressed.",
                     file=sys.stderr,
                 )
                 return 1
-            if not isinstance(output, dict) or not all(
-                key in output
-                for key in ("company_id", "research_run_id", "snapshot_id", "report_id")
-            ):
+            output = extract_research_response(raw_response)
+            if output is None:
                 print(
-                    "Research response was incomplete; no evidence file was written.",
+                    "n8n returned HTTP success without a FastAPI research result; "
+                    f"response shape: {response_shape(raw_response)}. "
+                    "No evidence file was written.",
                     file=sys.stderr,
                 )
                 return 1
+            output = sanitize_response(output, access_token)
             try:
                 persistence = verify_persisted_result(output, access_token)
                 evidence = sanitized_evidence(output, persistence)

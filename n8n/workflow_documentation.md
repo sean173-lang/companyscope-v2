@@ -53,6 +53,8 @@ The subsequent attempt reached FastAPI and consumed its grant. Supabase records 
 
 The latest Tesco run completed all provider stages and produced a successful LangSmith trace with five findings, but n8n returned HTTP 500 and no research entities were committed. The runtime role's `UPDATE` privilege on `finding_sources` is intentionally absent; the persistence code had inserted each evidence relation and then updated its quote-hash locator, causing PostgreSQL SQLSTATE `42501` and a FastAPI persistence error (HTTP 503). The code now writes the locator on the initial INSERT, preserving least privilege. A synthetic rollback-only runtime-role replay confirms the complete persistence flush succeeds. See `docs/evidence/tesco_e2e_persistence_failure_20261127.json`. A full provider rerun has not yet been made after the fix.
 
+The following Tesco run completed successfully without repeating it during profile recovery. Supabase shows one succeeded run, snapshot v1, report v1, four findings, six sources, and four provider-usage rows. LangSmith trace `19725e16-441d-42e4-9bfc-a681f672afd0` is succeeded with four findings. The saved company appeared in the frontend list, but opening its profile returned HTTP 500: profile Pydantic schemas lacked ORM attribute validation. Applying `from_attributes` to the shared profile-item base fixed retrieval; the authenticated workspace profile API now returns 200 and includes the report body. No provider call was made to diagnose or fix profile retrieval. See `docs/evidence/tesco_profile_retrieval_20261127.json`.
+
 ## Reproducible validation
 
 No provider calls are required for unit tests. From the repository root:

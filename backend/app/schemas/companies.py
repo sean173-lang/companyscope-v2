@@ -23,14 +23,20 @@ class CompanyListItem(BaseModel):
     latest_snapshot_at: datetime | None
 
 
-class SnapshotItem(BaseModel):
+class CompanyProfileItem(BaseModel):
+    """Read-only profile objects are built directly from SQLAlchemy rows."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class SnapshotItem(CompanyProfileItem):
     id: UUID
     version: int
     captured_at: datetime
     data: dict[str, Any]
 
 
-class ResearchRunItem(BaseModel):
+class ResearchRunItem(CompanyProfileItem):
     id: UUID
     status: str
     trigger: str
@@ -39,7 +45,7 @@ class ResearchRunItem(BaseModel):
     error_code: str | None
 
 
-class SourceItem(BaseModel):
+class SourceItem(CompanyProfileItem):
     id: UUID
     research_run_id: UUID | None
     canonical_url: str
@@ -66,7 +72,7 @@ class FindingItem(BaseModel):
     evidence: list[FindingEvidenceItem]
 
 
-class ReportItem(BaseModel):
+class ReportItem(CompanyProfileItem):
     id: UUID
     research_run_id: UUID | None
     report_type: str
@@ -76,7 +82,7 @@ class ReportItem(BaseModel):
     generated_at: datetime
 
 
-class ChangeItem(BaseModel):
+class ChangeItem(CompanyProfileItem):
     id: UUID
     from_snapshot_id: UUID
     to_snapshot_id: UUID

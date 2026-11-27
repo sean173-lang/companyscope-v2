@@ -1,0 +1,49 @@
+{
+  "verified_at_utc": "2026-11-27T22:20:47Z",
+  "company": {
+    "name": "Tesco PLC",
+    "jurisdiction": "GB",
+    "register_id": "00445790",
+    "last_researched_at_utc": "2026-11-27T22:14:58.316142Z"
+  },
+  "workspace_persistence": {
+    "company_visible_under_runtime_role": true,
+    "research_runs": 1,
+    "latest_run_status": "succeeded",
+    "snapshots": 1,
+    "latest_snapshot_version": 1,
+    "reports": 1,
+    "latest_report_version": 1,
+    "report_body_present": true,
+    "findings": 4,
+    "sources": 6,
+    "provider_usage_records": 4
+  },
+  "langsmith": {
+    "trace_id": "19725e16-441d-42e4-9bfc-a681f672afd0",
+    "status": "succeeded",
+    "finding_count": 4,
+    "matched_by": "hashed company name and jurisdiction"
+  },
+  "profile_api_verification": {
+    "company_list_status": 200,
+    "company_profile_status_before_fix": 500,
+    "company_profile_status_after_fix": 200,
+    "returned_snapshots": 1,
+    "returned_research_runs": 1,
+    "returned_sources": 6,
+    "returned_findings": 4,
+    "returned_reports": 1,
+    "returned_report_body_present": true,
+    "auth_method": "test-only dependency override for the previously verified user; runtime role and workspace RLS remained active"
+  },
+  "connectivity": {
+    "backend_health_http": 200,
+    "frontend_http": 200,
+    "cors_preflight_http": 200
+  },
+  "root_cause": "Company profile response schemas for ORM-backed snapshot, run, source, report, and change records lacked from_attributes validation. The first snapshot raised Pydantic ValidationError and the detail endpoint returned HTTP 500.",
+  "fix": "Apply attribute-based validation to the shared company-profile item schema so SQLAlchemy rows serialize into the profile response.",
+  "provider_requests_made_during_recovery": false,
+  "sensitive_values_or_report_body_saved": false
+}

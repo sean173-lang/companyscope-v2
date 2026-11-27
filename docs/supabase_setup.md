@@ -58,7 +58,7 @@ From `backend/`, run the post-provision check and then apply the reviewed applic
 
 ## Scope and security boundary
 
-The migration requires the `companyscope_app` role and fails explicitly if it is missing. It does not access the Supabase `auth` schema or require `auth.uid()`. Alembic remains the sole application schema migration mechanism. `anon` and Supabase's `authenticated` role do not receive CompanyScope table grants from it. The RLS policies and composite workspace foreign keys are not operational tenant isolation until access-token validation, transaction-local user-context setting, membership provisioning, and live negative tests are implemented. No company-data endpoints should be exposed before those controls are complete.
+The migration requires the `companyscope_app` role and fails explicitly if it is missing. It does not access the Supabase `auth` schema or require `auth.uid()`. Alembic remains the sole application schema migration mechanism. `anon` and Supabase's `authenticated` role do not receive CompanyScope table grants from it. The RLS policies and composite workspace foreign keys are not a complete tenant boundary until access-token validation, transaction-local user-context setting, membership provisioning, and live negative tests have been verified. No company-data endpoints are exposed in this phase.
 
 Never run destructive/integration tests against this Supabase project. The PostgreSQL test fixtures reject non-local database hosts and require a database name ending in `_test`; do not weaken those checks. See [PostgreSQL integration testing](postgres_integration_testing.md).
 

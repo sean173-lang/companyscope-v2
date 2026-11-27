@@ -562,7 +562,12 @@ class ApiUsage(Base):
         CheckConstraint(
             "output_tokens IS NULL OR output_tokens >= 0", name="output_tokens_nonnegative"
         ),
-        CheckConstraint("estimated_cost >= 0", name="estimated_cost_nonnegative"),
+        CheckConstraint(
+            "estimated_cost IS NULL OR estimated_cost >= 0", name="estimated_cost_nonnegative"
+        ),
+        CheckConstraint(
+            "usage_quantity IS NULL OR usage_quantity >= 0", name="usage_quantity_nonnegative"
+        ),
         Index("ix_api_usage_workspace_created", "workspace_id", "created_at"),
         Index("ix_api_usage_workspace_provider", "workspace_id", "provider", "created_at"),
     )
@@ -583,9 +588,10 @@ class ApiUsage(Base):
     succeeded: Mapped[bool] = mapped_column(Boolean, nullable=False)
     input_tokens: Mapped[int | None] = mapped_column(Integer)
     output_tokens: Mapped[int | None] = mapped_column(Integer)
-    estimated_cost: Mapped[Decimal] = mapped_column(
-        Numeric(12, 6), nullable=False, server_default=text("0")
-    )
+    estimated_cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 6), nullable=True)
+    usage_unit: Mapped[str | None] = mapped_column(String(32))
+    usage_quantity: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
+    error_code: Mapped[str | None] = mapped_column(String(80))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

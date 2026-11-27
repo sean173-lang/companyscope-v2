@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowRight, Building2, Check, CircleAlert, Menu, Radio, ShieldCheck, X } from 'lucide-react'
+import { ArrowRight, Building2, Cable, Check, CircleAlert, Menu, Radio, ShieldCheck, X } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
+import type { Session } from '@supabase/supabase-js'
+import IntegrationCenter from './components/IntegrationCenter'
+import { supabase } from './lib/supabase'
 
 type HealthState = 'loading' | 'online' | 'offline'
 type DatabaseState = 'loading' | 'connected' | 'unavailable' | 'not_configured' | 'unknown'
@@ -12,7 +15,16 @@ export default function App() {
   const [database, setDatabase] = useState<DatabaseState>('loading')
   const [checkedAt, setCheckedAt] = useState<Date | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [activePage, setActivePage] = useState<'overview' | 'integrations'>('overview')
+  const [session, setSession] = useState<Session | null>(null)
   const reducedMotion = useReducedMotion()
+
+  useEffect(() => {
+    if (!supabase) return
+    void supabase.auth.getSession().then(({ data }) => setSession(data.session))
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => setSession(nextSession))
+    return () => subscription.unsubscribe()
+  }, [])
 
   const checkHealth = useCallback(async (signal?: AbortSignal) => {
     const controller = new AbortController()
@@ -91,8 +103,9 @@ export default function App() {
         <div className="workspace-label">WORKSPACE</div>
         <div className="workspace-picker"><span className="workspace-avatar">W</span><span>Your workspace</span><span className="chevron" aria-hidden="true">⌄</span></div>
         <nav className="nav-list" id="mobile-navigation">
-          <a className="nav-item active" href="#overview" aria-current="page" onClick={() => setMenuOpen(false)}><span className="nav-glyph"><Radio size={16} /></span>Overview</a>
-          <a className="nav-item" href="#companies" onClick={() => setMenuOpen(false)}><span className="nav-glyph"><Building2 size={16} /></span>Companies</a>
+          <a className={`nav-item${activePage === 'overview' ? ' active' : ''}`} href="#overview" aria-current={activePage === 'overview' ? 'page' : undefined} onClick={() => { setActivePage('overview'); setMenuOpen(false) }}><span className="nav-glyph"><Radio size={16} /></span>Overview</a>
+          <a className={`nav-item${activePage === 'overview' ? '' : ' active'}`} href="#companies" onClick={() => { setActivePage('overview'); setMenuOpen(false) }}><span className="nav-glyph"><Building2 size={16} /></span>Companies</a>
+          <a className={`nav-item${activePage === 'integrations' ? ' active' : ''}`} href="#integrations" aria-current={activePage === 'integrations' ? 'page' : undefined} onClick={(event) => { event.preventDefault(); setActivePage('integrations'); setMenuOpen(false) }}><span className="nav-glyph"><Cable size={16} /></span>Integrations</a>
         </nav>
         <div className="sidebar-bottom">
           <div className="security-note"><ShieldCheck size={15} /><span>Local preview</span></div>
@@ -102,7 +115,7 @@ export default function App() {
 
       <section className="main-panel">
         <header className="topbar">
-          <div className="breadcrumbs"><span>Workspace</span><span className="slash">/</span><strong>Overview</strong></div>
+          <div className="breadcrumbs"><span>Workspace</span><span className="slash">/</span><strong>{activePage === 'overview' ? 'Overview' : 'Integrations'}</strong></div>
           <div className="top-actions">
             <div className={`connection-pill ${health}`} role="status" aria-live="polite">
               <span className="connection-dot" />
@@ -114,7 +127,7 @@ export default function App() {
           </div>
         </header>
 
-        <div className="content">
+        {activePage === 'overview' ? <div className="content">
           <motion.div className="welcome-row" {...animation} transition={reducedMotion === false ? { duration: 0.35 } : undefined}>
             <div>
               <div className="eyebrow"><span className="live-dot" />{date}</div>
@@ -158,7 +171,7 @@ export default function App() {
           </section>
 
           <footer>COMPANYSCOPE <span>·</span> CORPORATE INTELLIGENCE <span className="footer-right">{health === 'online' ? 'Connected to API' : health === 'offline' ? 'Waiting for API' : 'Checking connection'} <i className={health} /></span></footer>
-        </div>
+        </div> : <IntegrationCenter session={session} supabaseClient={supabase} />}
       </section>
       <button className="mobile-scrim" aria-label="Close navigation" tabIndex={menuOpen ? 0 : -1} onClick={() => setMenuOpen(false)} />
     </main>

@@ -2,9 +2,11 @@
 
 from fastapi import APIRouter
 
+from app.api.integrations import integrations_router
 from app.db.health import get_database_status
 
 api_router = APIRouter()
+api_router.include_router(integrations_router)
 
 
 @api_router.get("/health", tags=["system"])

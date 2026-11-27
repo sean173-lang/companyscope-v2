@@ -4,7 +4,7 @@ CompanyScope uses SQLAlchemy 2.x models with PostgreSQL UUID identifiers, UTC `T
 
 Company register identity is unique within a workspace by `(workspace_id, jurisdiction, register_id)`. Separate workspaces may keep independent profile records while duplicates within one workspace are prevented. Snapshot version is unique per company; report version is unique per company and report type. Snapshot and report fingerprints are SHA-256 hashes constrained to 64 lowercase hexadecimal characters.
 
-Findings use explicit states `supported`, `conflicting`, `unverified`, and `inference`. Evidence, report, run, and watchlist relationships use composite workspace foreign keys to prevent cross-workspace references by identifier alone. API usage records provider, operation, latency, outcome, token counts, estimated cost, and optional research run. It has no credential or authorization-header columns.
+Findings use explicit states `supported`, `conflicting`, `unverified`, and `inference`. Evidence, report, run, and watchlist relationships use composite workspace foreign keys to prevent cross-workspace references by identifier alone. API usage records provider, operation, latency, outcome, token counts, optional estimated cost, provider usage units, a safe error code, and optional research run. It has no credential or authorization-header columns. Revision `20261127_02` adds the optional cost/unit/error fields; unknown costs remain NULL.
 
 ## Entity relationship diagram
 
@@ -43,7 +43,7 @@ Alembic in `backend/migrations/` is the sole source of truth for CompanyScope ap
 ../.venv/bin/python -m alembic revision --autogenerate -m "describe schema change"
 ```
 
-Review generated migrations manually before applying them. The initial migration has not been applied to the hosted project.
+Review generated migrations manually before applying them. Hosted Supabase has revision `20261127_01`; run `alembic upgrade head` using the migration role to apply later reviewed revisions such as `20261127_02`.
 
 For offline SQL rendering, use an inert placeholder only; this does not connect:
 
@@ -87,7 +87,7 @@ SELECT set_config('companyscope.user_id', :verified_user_id, true);
 
 The final `true` makes the setting local to the current transaction so it cannot leak through pooled connections. Never derive this value from an unverified request header or client-supplied user/workspace ID. A missing, empty or malformed setting matches no membership and denies access. Runtime database URLs and credentials must remain exclusively server-side; never expose them, or a Supabase `service_role` key, to clients. Do not trust a client-supplied workspace ID by itself.
 
-RLS and composite foreign keys are a prepared boundary, **not operational tenant isolation**. JWT validation middleware, transaction-scoped context setting, membership provisioning, and live negative tests remain required before company-data routes are introduced. The current API exposes no company-data routes; unauthenticated health/status is non-data only.
+RLS and composite foreign keys have not been validated as a complete tenant boundary against live PostgreSQL integration tests. The Integration Center implements JWT validation and transaction-scoped user context, but company-data routes remain disabled until membership provisioning and live negative isolation tests pass. Unauthenticated health/status remains non-data only.
 
 Run the sanitized role preflight after configuring and migrating the database:
 
@@ -97,4 +97,4 @@ Run the sanitized role preflight after configuring and migrating the database:
 
 It exits with a generic pass/fail result and never prints a role name, DSN, password, or database exception detail.
 
-The interactive role bootstrap is [`backend/scripts/provision_supabase_roles.py`](../backend/scripts/provision_supabase_roles.py). It is project-ref restricted, TLS-verifies with the Supabase CA, defaults to read-only `--dry-run`, and requires `--apply` plus typing the project-ref confirmation before provisioning. It creates no application tables or table grants. No live PostgreSQL or Supabase changes have been made. See [Supabase setup](supabase_setup.md) and [PostgreSQL integration testing](postgres_integration_testing.md) for secure connection and testing instructions.
+The interactive role bootstrap is [`backend/scripts/provision_supabase_roles.py`](../backend/scripts/provision_supabase_roles.py). It is project-ref restricted, TLS-verifies with the Supabase CA, defaults to read-only `--dry-run`, and requires `--apply` plus typing the project-ref confirmation before provisioning. It creates no application tables or table grants. See [Supabase setup](supabase_setup.md), [PostgreSQL integration testing](postgres_integration_testing.md), and [Secure Integration Center](integration_center.md) for secure connection and testing instructions.

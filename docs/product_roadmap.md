@@ -14,7 +14,7 @@ This roadmap describes intended product sequencing. It is not a claim that later
 - Define SQLAlchemy models, versioned Alembic migration, workspace-scoped relational constraints, and optional PostgreSQL connectivity.
 - Prepare Supabase-oriented RLS policies, separate migration/application roles, sanitized database health, and persistence repositories/services.
 - Implement deterministic snapshot comparison and unit coverage.
-- The migration is in the repository but has not been applied to a PostgreSQL instance; authentication and tenant isolation are not operational.
+- Hosted Supabase is running PostgreSQL 17 with revision `20261127_01` applied. The Secure Integration Center adds verified JWT workspace access and a new usage-accounting revision; its live PostgreSQL authorization checks still require isolated integration-test verification.
 
 ## Phase 2B — Identity, workspace, and operational persistence
 
@@ -22,6 +22,13 @@ This roadmap describes intended product sequencing. It is not a claim that later
 - Design PostgreSQL schema and migrations for organizations, companies, snapshots, research jobs, sources, claims, and usage records.
 - Enforce tenant isolation in backend operations and database policy boundaries.
 - Add audit events and retention/deletion behavior appropriate for confidential legal research.
+
+## Phase 2C — Secure Integration Center
+
+- Configure provider keys only in backend server environments and expose sanitized, workspace-scoped status and usage.
+- Verify Supabase JWT signatures before setting transaction-local user context.
+- Add explicit confirmation for provider connection checks and avoid retries for quota-consuming calls.
+- Keep company-data endpoints disabled until tenant isolation tests pass against PostgreSQL.
 
 ## Phase 3 — Research and evidence
 

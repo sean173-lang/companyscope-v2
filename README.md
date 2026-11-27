@@ -1,13 +1,13 @@
 # CompanyScope 2.0
 
-CompanyScope is a corporate intelligence platform foundation for law firms. Phase 1 provides a React/TypeScript client and FastAPI service; Phase 2A adds a PostgreSQL schema, migration, optional connection management, and persistence services. No PostgreSQL instance has been provisioned, and the dashboard still contains no company or analytics sample data.
+CompanyScope is a corporate intelligence platform foundation for law firms. Phase 1 provides a React/TypeScript client and FastAPI service; Phase 2 adds a PostgreSQL schema, workspace RLS policies, persistence services, and the authenticated Secure Integration Center. The hosted Supabase project is operational with initial schema revision `20261127_01`; revision `20261127_02` must be applied before the Integration Center usage endpoints are used. The dashboard contains no company or analytics sample data.
 
 ## Requirements
 
 - Python 3.11 (the repository's existing `.venv` uses Python 3.11.17)
 - Node.js 24 and npm
 - No Docker requirement
-- No external API credentials are needed to start the current application
+- No provider API credentials are needed to start the application
 
 ## First-time setup
 
@@ -22,9 +22,9 @@ cd ../frontend
 npm install
 ```
 
-All provider values in `backend/.env` are placeholders. Leave them unchanged for this foundation. Do not add provider credentials to `frontend/.env`; frontend variables are public to every browser user.
+Leave provider credentials blank until you choose to configure a service. Never add provider credentials to `frontend/.env`; `VITE_` variables are public to every browser user. The Supabase anon/publishable key used for browser sign-in is public by design and does not receive CompanyScope table access.
 
-The database URLs are intentionally blank, so the API starts without PostgreSQL and reports `Not configured`. For a local or hosted database, use the secure interactive setup in [docs/supabase_setup.md](docs/supabase_setup.md); it writes separate `COMPANYSCOPE_DATABASE_URL` (runtime) and `COMPANYSCOPE_MIGRATION_DATABASE_URL` (migration) values to ignored `backend/.env`. The default TLS mode is `verify-full`; for hosted Supabase, set the downloaded CA path. Never put database credentials in frontend configuration.
+The database URLs are intentionally blank in the example, so a fresh local API starts without PostgreSQL and reports `Not configured`. For the hosted database, configure separate runtime and migration DSNs in ignored `backend/.env` as described in [docs/supabase_setup.md](docs/supabase_setup.md). The default TLS mode is `verify-full`; for hosted Supabase, set the downloaded CA path. Never put database credentials in frontend configuration.
 
 ## Start the applications
 
@@ -45,6 +45,8 @@ npm run dev -- --host 127.0.0.1
 ```
 
 Open the Vite URL printed by npm (normally `http://127.0.0.1:5173`). The client polls `http://127.0.0.1:8011/api/v1/health` every 30 seconds and shows live connecting, connected, unavailable, and retry states. API docs are at `http://127.0.0.1:8011/docs`.
+
+For authenticated integrations, configure the public Supabase URL/anon key in `frontend/.env.example`'s corresponding `VITE_` variables, and provider credentials plus JWT verification settings only in `backend/.env`. Apply schema updates from `backend/` with `../.venv/bin/python -m alembic upgrade head`. See [Secure Integration Center setup](docs/integration_center.md). Connection checks require an authenticated workspace and explicit confirmation; this implementation does not run any provider checks automatically.
 
 The system status card also displays the health response's database state (`Not configured`, `Connected`, or `Unavailable`). `Connected` requires both database reachability and a runtime role without superuser, RLS bypass, privileged membership, or table ownership. A configured but unreachable or unsafe-role database does not prevent the API server from starting.
 

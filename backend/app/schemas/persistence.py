@@ -149,7 +149,10 @@ class ApiUsageCreate(StrictModel):
     succeeded: bool
     input_tokens: int | None = Field(default=None, ge=0)
     output_tokens: int | None = Field(default=None, ge=0)
-    estimated_cost: Decimal = Field(default=Decimal("0"), ge=0)
+    estimated_cost: Decimal | None = Field(default=None, ge=0)
+    usage_unit: str | None = Field(default=None, max_length=32)
+    usage_quantity: Decimal | None = Field(default=None, ge=0)
+    error_code: str | None = Field(default=None, max_length=80)
 
 
 class SnapshotDifference(BaseModel):

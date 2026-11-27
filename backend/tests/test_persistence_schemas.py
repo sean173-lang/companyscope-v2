@@ -36,6 +36,20 @@ def test_api_usage_rejects_authorization_header_fields() -> None:
         )
 
 
+def test_usage_cost_and_units_remain_unknown_when_provider_does_not_report_them() -> None:
+    usage = ApiUsageCreate(
+        provider="openregister",
+        operation="connection_test",
+        latency_ms=80,
+        succeeded=True,
+        usage_unit="credits",
+        usage_quantity="1",
+    )
+
+    assert usage.estimated_cost is None
+    assert usage.usage_quantity == 1
+
+
 def test_timestamp_inputs_require_timezone_and_normalize_to_utc() -> None:
     with pytest.raises(ValidationError, match="timezone"):
         SourceCreate(

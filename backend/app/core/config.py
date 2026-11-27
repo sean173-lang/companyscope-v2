@@ -3,7 +3,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import AnyHttpUrl, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -29,6 +29,24 @@ class Settings(BaseSettings):
     database_sslrootcert: str | None = None
     log_level: str = "INFO"
 
+    # Provider credentials and endpoints are loaded only by this server process.
+    openai_api_key: SecretStr | None = Field(default=None, repr=False, exclude=True)
+    openregister_api_key: SecretStr | None = Field(default=None, repr=False, exclude=True)
+    openregister_base_url: AnyHttpUrl = "https://api.openregister.de"
+    companies_house_api_key: SecretStr | None = Field(default=None, repr=False, exclude=True)
+    tavily_api_key: SecretStr | None = Field(default=None, repr=False, exclude=True)
+    langsmith_api_key: SecretStr | None = Field(default=None, repr=False, exclude=True)
+    langsmith_endpoint: AnyHttpUrl = "https://api.smith.langchain.com"
+    langsmith_project: str = "companyscope"
+    n8n_api_key: SecretStr | None = Field(default=None, repr=False, exclude=True)
+    n8n_base_url: AnyHttpUrl | None = None
+    gnews_api_key: SecretStr | None = Field(default=None, repr=False, exclude=True)
+
+    # Asymmetric signing keys are fetched from Supabase JWKS. The legacy shared
+    # secret is optional and remains server-side for projects still using HS256.
+    supabase_url: AnyHttpUrl | None = None
+    supabase_jwt_secret: SecretStr | None = Field(default=None, repr=False, exclude=True)
+
     @field_validator("cors_origins")
     @classmethod
     def validate_cors_origins(cls, value: list[str]) -> list[str]:
@@ -36,6 +54,21 @@ class Settings(BaseSettings):
         if not value or "*" in value:
             raise ValueError("CORS origins must be an explicit non-empty list")
         return [origin.rstrip("/") for origin in value]
+
+    @model_validator(mode="after")
+    def validate_credential_endpoints(self) -> "Settings":
+        secure_urls = {
+            "openregister_base_url": self.openregister_base_url,
+            "langsmith_endpoint": self.langsmith_endpoint,
+        }
+        if self.supabase_url is not None:
+            secure_urls["supabase_url"] = self.supabase_url
+        if any(url.scheme != "https" for url in secure_urls.values()):
+            raise ValueError("Provider and Supabase endpoints must use HTTPS")
+        if self.n8n_base_url is not None and self.n8n_base_url.scheme != "https":
+            if self.n8n_base_url.host not in {"localhost", "127.0.0.1", "::1"}:
+                raise ValueError("Remote n8n endpoints must use HTTPS")
+        return self
 
 
 @lru_cache

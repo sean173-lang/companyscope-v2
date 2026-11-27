@@ -251,7 +251,6 @@ def test_partial_password_failure_can_resume_with_existing_roles_and_safe_diagno
         current_user="postgres",
         admin_is_superuser=False,
         admin_can_create_roles=True,
-        auth_uid_exists=True,
         public_create_is_public=False,
         application_tables=(),
         existing_roles=roles,
@@ -330,24 +329,9 @@ def test_provisioner_preflight_requires_auth_empty_schema_and_role_creation() ->
         current_user="postgres",
         admin_is_superuser=False,
         admin_can_create_roles=True,
-        auth_uid_exists=True,
         public_create_is_public=False,
         application_tables=(),
         existing_roles={},
         role_privileges={},
     )
-    missing_auth = Inspection(
-        server_major=17,
-        current_database="postgres",
-        current_user="postgres",
-        admin_is_superuser=False,
-        admin_can_create_roles=True,
-        auth_uid_exists=False,
-        public_create_is_public=False,
-        application_tables=(),
-        existing_roles={},
-        role_privileges={},
-    )
-
     assert valid.ready
-    assert not missing_auth.ready

@@ -73,15 +73,21 @@ REVOKE CREATE ON SCHEMA public FROM companyscope_app;
 GRANT CONNECT ON DATABASE postgres TO companyscope_migrator, companyscope_app;
 ```
 
-Choose passwords through an approved secret manager. Create/own application tables with `companyscope_migrator`. The migration grants table-specific DML to `companyscope_app` only when the app role and Supabase Auth's `auth.uid()` function exist. Workspace memberships are read-only to the app role; snapshots, sources, reports, changes, usage, and audit records are append-only. Do not run migrations as the application role.
+Choose passwords through an approved secret manager. Create/own application tables with `companyscope_migrator`. The migration requires `companyscope_app` and raises an error if it is absent; it does not conditionally skip policies. Workspace memberships are read-only to the app role; snapshots, sources, reports, changes, usage, and audit records are append-only. Do not run migrations as the application role.
 
 ## Supabase Auth and RLS boundary
 
-**Provision `companyscope_app` and confirm `auth.uid()` exists before applying the initial migration.** The migration enables RLS on all workspace and tenant tables, then installs policies for `companyscope_app` only when both prerequisites exist. The tenant policy uses a schema-qualified `SECURITY DEFINER` membership predicate with a fixed search path and revoked PUBLIC execution. A request user's active `workspace_members` row is required for workspace data. `anon` and `authenticated` receive no application-table grants or CompanyScope policies from this migration.
+**Provision `companyscope_app` before applying the initial migration.** The migration enables RLS on all workspace and tenant tables and fails if it cannot install the `companyscope_app` policies. It has no dependency on the Supabase `auth` schema and grants no access to that schema. The workspace membership predicate is `SECURITY INVOKER`, has a fixed search path, and has PUBLIC execution revoked. It can see only membership rows allowed by the separate self-read policy. A request user's active `workspace_members` row is required for workspace data. `anon` and Supabase's `authenticated` role receive no application-table grants from this migration.
 
-Workspace membership writes and initial workspace provisioning require a trusted workflow not implemented here. The API must validate Supabase access tokens, derive the user ID from verified claims, and set claims transaction-locally before tenant queries. Do not trust a client-supplied workspace ID by itself. If `auth.uid()` is absent (ordinary PostgreSQL), RLS remains enabled with no permissive tenant policy. If either migration prerequisite is missing, provision it and write a follow-up Alembic revision before app access; do not patch schema through a parallel Supabase migration workflow.
+Workspace membership writes and initial workspace provisioning require a trusted workflow not implemented here. Before every tenant transaction, the FastAPI backend must validate the Supabase JWT signature, issuer, audience, expiry and subject, derive the user UUID only from those verified claims, then set the context transaction-locally on the same database connection:
 
-RLS and composite foreign keys are a prepared boundary, **not operational tenant isolation**. Authentication middleware, membership provisioning, and live negative tests remain required before company-data routes are introduced. The current API exposes no company-data routes; unauthenticated health/status is non-data only. Never put Supabase `service_role` credentials in the browser.
+```sql
+SELECT set_config('companyscope.user_id', :verified_user_id, true);
+```
+
+The final `true` makes the setting local to the current transaction so it cannot leak through pooled connections. Never derive this value from an unverified request header or client-supplied user/workspace ID. A missing, empty or malformed setting matches no membership and denies access. Runtime database URLs and credentials must remain exclusively server-side; never expose them, or a Supabase `service_role` key, to clients. Do not trust a client-supplied workspace ID by itself.
+
+RLS and composite foreign keys are a prepared boundary, **not operational tenant isolation**. JWT validation middleware, transaction-scoped context setting, membership provisioning, and live negative tests remain required before company-data routes are introduced. The current API exposes no company-data routes; unauthenticated health/status is non-data only.
 
 Run the sanitized role preflight after configuring and migrating the database:
 

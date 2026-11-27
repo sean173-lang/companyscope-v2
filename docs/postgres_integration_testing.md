@@ -4,7 +4,7 @@ The Python unit suite runs without a database. The tests under `backend/tests/in
 
 ## Prepare the local database
 
-Install or use PostgreSQL 17 locally (Docker is not required). Create a dedicated database such as `companyscope_test`, create the reviewed migration/runtime roles in that local instance, then apply the Alembic revision from `backend/`. Security-policy tests additionally require the local Supabase Auth `auth.uid()` function and `companyscope_app` grants/policies. The test suite will skip policy tests when the Supabase Auth function or optional app/anon DSNs are absent.
+Install or use PostgreSQL 17 locally (Docker is not required). Create a dedicated database such as `companyscope_test`, create the reviewed migration/runtime roles in that local instance, then apply the Alembic revision from `backend/`. Security-policy tests require the migrated `companyscope_app` grants/policies plus optional local app/anon DSNs; they do not require Supabase Auth objects or access to the `auth` schema.
 
 Set a local, dedicated test database URL only in the current terminal or a private local secret manager; do not add test credentials to tracked files:
 
@@ -24,7 +24,9 @@ Test cases cover:
 - Composite foreign-key rejection for a research run referencing a company in another workspace.
 - Transaction rollback leaving no partial profile.
 - Runtime role not being table owner, superuser, or `BYPASSRLS`.
-- Supabase-authenticated app role seeing only its member workspace.
+- Runtime role seeing only the workspace for a transaction-local verified-user context.
+- Missing and malformed user context denying workspace access.
+- Workspace policy helper running as `SECURITY INVOKER`.
 - Anonymous role being unable to read or write company data.
 
 Each fixture creates uniquely named, clearly labelled synthetic records and deletes its workspace in teardown, cascading only through its own rows. If a process is forcibly terminated before teardown, remove only the `SYNTHETIC ... TEST` rows from the disposable `_test` database. Never point these tests at production or the hosted project.

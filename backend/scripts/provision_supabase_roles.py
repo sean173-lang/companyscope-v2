@@ -82,7 +82,6 @@ class Inspection:
     current_user: str
     admin_is_superuser: bool
     admin_can_create_roles: bool
-    auth_uid_exists: bool
     public_create_is_public: bool
     application_tables: tuple[str, ...]
     existing_roles: dict[str, dict[str, Any]]
@@ -139,7 +138,6 @@ class Inspection:
             and self.current_database == "postgres"
             and not self.admin_is_superuser
             and self.admin_can_create_roles
-            and self.auth_uid_exists
             and not self.public_create_is_public
             and not self.application_tables
             and self.current_user in {"postgres", f"postgres.{PROJECT_REF}"}
@@ -231,8 +229,7 @@ def inspect_target(connection: psycopg.Connection) -> Inspection:
         """
         SELECT current_database(), current_user,
                current_setting('server_version_num')::integer / 10000,
-               r.rolsuper, r.rolcreaterole,
-               to_regprocedure('auth.uid()') IS NOT NULL
+               r.rolsuper, r.rolcreaterole
         FROM pg_roles AS r
         WHERE r.rolname = current_user
         """
@@ -321,7 +318,6 @@ def inspect_target(connection: psycopg.Connection) -> Inspection:
         server_major=server[2],
         admin_is_superuser=server[3],
         admin_can_create_roles=server[4],
-        auth_uid_exists=server[5],
         public_create_is_public=public_create_is_public,
         application_tables=tuple(row[0] for row in app_tables),
         existing_roles=existing_roles,
@@ -345,7 +341,6 @@ def show_plan(target: Target, state: Inspection) -> None:
     admin_can_create_roles = "yes" if state.admin_can_create_roles else "no"
     print(f"Administrative login can create roles: {admin_can_create_roles}")
     print(f"Administrative login is superuser: {'yes' if state.admin_is_superuser else 'no'}")
-    print(f"Supabase Auth auth.uid(): {'present' if state.auth_uid_exists else 'missing'}")
     print(f"CompanyScope tables already present: {len(state.application_tables)}")
     print(
         "Public schema grants CREATE to PUBLIC: "
@@ -668,7 +663,7 @@ def main() -> int:
         if not state.ready:
             raise SystemExit(
                 "Preflight requirements did not pass; no role changes were made. "
-                "Review target, PostgreSQL 17, auth.uid(), privileges, and empty schema."
+                "Review target, PostgreSQL 17, privileges, and empty schema."
             )
         if dry_run:
             print("\nDry run complete. No remote or local changes were made.")

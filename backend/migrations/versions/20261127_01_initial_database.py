@@ -774,60 +774,64 @@ def upgrade() -> None:
         DECLARE
             tenant_table text;
         BEGIN
-            IF to_regprocedure('auth.uid()') IS NOT NULL THEN
-                EXECUTE $function$
-                    CREATE OR REPLACE FUNCTION public.companyscope_has_workspace_access(target_workspace uuid)
-                    RETURNS boolean
-                    LANGUAGE sql
-                    STABLE
-                    SECURITY DEFINER
-                    SET search_path = pg_catalog, public, pg_temp
-                    AS $body$
-                        SELECT EXISTS (
-                            SELECT 1
-                            FROM public.workspace_members AS member
-                            WHERE member.workspace_id = target_workspace
-                              AND member.auth_user_id = auth.uid()
-                              AND member.is_active
-                        )
-                    $body$
-                $function$;
-                REVOKE ALL ON FUNCTION public.companyscope_has_workspace_access(uuid) FROM PUBLIC;
-                IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'companyscope_app') THEN
-                    GRANT EXECUTE ON FUNCTION public.companyscope_has_workspace_access(uuid) TO companyscope_app;
-                    GRANT USAGE ON SCHEMA public TO companyscope_app;
-                    FOREACH tenant_table IN ARRAY ARRAY[
-                        'companies', 'company_snapshots', 'research_runs', 'sources', 'findings',
-                        'finding_sources', 'reports', 'report_findings', 'corporate_changes',
-                        'watchlists', 'watchlist_companies', 'api_usage', 'audit_logs'
-                    ] LOOP
-                        EXECUTE format(
-                            'CREATE POLICY companyscope_workspace_access ON public.%I FOR ALL TO companyscope_app USING (public.companyscope_has_workspace_access(workspace_id)) WITH CHECK (public.companyscope_has_workspace_access(workspace_id))',
-                            tenant_table
-                        );
-                    END LOOP;
-                    CREATE POLICY companyscope_workspace_access ON public.workspaces
-                        FOR ALL TO companyscope_app USING (public.companyscope_has_workspace_access(id))
-                        WITH CHECK (public.companyscope_has_workspace_access(id));
-                    CREATE POLICY companyscope_member_self_read ON public.workspace_members
-                        FOR SELECT TO companyscope_app USING (auth_user_id = auth.uid());
-                    GRANT SELECT, UPDATE ON TABLE public.workspaces TO companyscope_app;
-                    GRANT SELECT ON TABLE public.workspace_members TO companyscope_app;
-                    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.companies TO companyscope_app;
-                    GRANT SELECT, INSERT ON TABLE public.company_snapshots TO companyscope_app;
-                    GRANT SELECT, INSERT, UPDATE ON TABLE public.research_runs TO companyscope_app;
-                    GRANT SELECT, INSERT ON TABLE public.sources TO companyscope_app;
-                    GRANT SELECT, INSERT, UPDATE ON TABLE public.findings TO companyscope_app;
-                    GRANT SELECT, INSERT ON TABLE public.finding_sources TO companyscope_app;
-                    GRANT SELECT, INSERT ON TABLE public.reports TO companyscope_app;
-                    GRANT SELECT, INSERT ON TABLE public.report_findings TO companyscope_app;
-                    GRANT SELECT, INSERT ON TABLE public.corporate_changes TO companyscope_app;
-                    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.watchlists TO companyscope_app;
-                    GRANT SELECT, INSERT, DELETE ON TABLE public.watchlist_companies TO companyscope_app;
-                    GRANT SELECT, INSERT ON TABLE public.api_usage TO companyscope_app;
-                    GRANT SELECT, INSERT ON TABLE public.audit_logs TO companyscope_app;
-                END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'companyscope_app') THEN
+                RAISE EXCEPTION 'Required runtime role companyscope_app is missing';
             END IF;
+
+            EXECUTE $function$
+                CREATE OR REPLACE FUNCTION public.companyscope_has_workspace_access(target_workspace uuid)
+                RETURNS boolean
+                LANGUAGE sql
+                STABLE
+                SECURITY INVOKER
+                SET search_path = pg_catalog, public, pg_temp
+                AS $body$
+                    SELECT EXISTS (
+                        SELECT 1
+                        FROM public.workspace_members AS member
+                        WHERE member.workspace_id = target_workspace
+                          AND member.auth_user_id::text = NULLIF(
+                              current_setting('companyscope.user_id', true), ''
+                          )
+                          AND member.is_active
+                    )
+                $body$
+            $function$;
+            REVOKE ALL ON FUNCTION public.companyscope_has_workspace_access(uuid) FROM PUBLIC;
+            GRANT EXECUTE ON FUNCTION public.companyscope_has_workspace_access(uuid) TO companyscope_app;
+            GRANT USAGE ON SCHEMA public TO companyscope_app;
+            FOREACH tenant_table IN ARRAY ARRAY[
+                'companies', 'company_snapshots', 'research_runs', 'sources', 'findings',
+                'finding_sources', 'reports', 'report_findings', 'corporate_changes',
+                'watchlists', 'watchlist_companies', 'api_usage', 'audit_logs'
+            ] LOOP
+                EXECUTE format(
+                    'CREATE POLICY companyscope_workspace_access ON public.%I FOR ALL TO companyscope_app USING (public.companyscope_has_workspace_access(workspace_id)) WITH CHECK (public.companyscope_has_workspace_access(workspace_id))',
+                    tenant_table
+                );
+            END LOOP;
+            CREATE POLICY companyscope_workspace_access ON public.workspaces
+                FOR ALL TO companyscope_app USING (public.companyscope_has_workspace_access(id))
+                WITH CHECK (public.companyscope_has_workspace_access(id));
+            CREATE POLICY companyscope_member_self_read ON public.workspace_members
+                FOR SELECT TO companyscope_app USING (
+                    auth_user_id::text = NULLIF(current_setting('companyscope.user_id', true), '')
+                );
+            GRANT SELECT, UPDATE ON TABLE public.workspaces TO companyscope_app;
+            GRANT SELECT ON TABLE public.workspace_members TO companyscope_app;
+            GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.companies TO companyscope_app;
+            GRANT SELECT, INSERT ON TABLE public.company_snapshots TO companyscope_app;
+            GRANT SELECT, INSERT, UPDATE ON TABLE public.research_runs TO companyscope_app;
+            GRANT SELECT, INSERT ON TABLE public.sources TO companyscope_app;
+            GRANT SELECT, INSERT, UPDATE ON TABLE public.findings TO companyscope_app;
+            GRANT SELECT, INSERT ON TABLE public.finding_sources TO companyscope_app;
+            GRANT SELECT, INSERT ON TABLE public.reports TO companyscope_app;
+            GRANT SELECT, INSERT ON TABLE public.report_findings TO companyscope_app;
+            GRANT SELECT, INSERT ON TABLE public.corporate_changes TO companyscope_app;
+            GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.watchlists TO companyscope_app;
+            GRANT SELECT, INSERT, DELETE ON TABLE public.watchlist_companies TO companyscope_app;
+            GRANT SELECT, INSERT ON TABLE public.api_usage TO companyscope_app;
+            GRANT SELECT, INSERT ON TABLE public.audit_logs TO companyscope_app;
         END;
         $companyscope$
     """)

@@ -22,7 +22,7 @@ cd /Users/seanl/Projects/companyscope-capstone/backend
 ../.venv/bin/python scripts/provision_supabase_roles.py --dry-run
 ```
 
-The script asks for the project reference, endpoint mode, host, port, database and CA path. It prompts for the existing administrative database password with hidden terminal input. It connects using `sslmode=verify-full`, checks PostgreSQL 17, the expected project endpoint/login, role-creation capability, `auth.uid()`, the public schema ACL and absence of CompanyScope tables. It prints a sanitized role plan and makes no changes.
+The script asks for the project reference, endpoint mode, host, port, database and CA path. It prompts for the existing administrative database password with hidden terminal input. It connects using `sslmode=verify-full`, checks PostgreSQL 17, the expected project endpoint/login, role-creation capability, the public schema ACL and absence of CompanyScope tables. It prints a sanitized role plan and makes no changes. No privileges on the Supabase `auth` schema are required.
 
 When the dry-run target and plan are correct, run:
 
@@ -30,7 +30,7 @@ When the dry-run target and plan are correct, run:
 ../.venv/bin/python scripts/provision_supabase_roles.py --apply
 ```
 
-The script reconnects read-only for preflight, prints the plan, then requires the exact terminal confirmation `APPLY yyltvqmkupinvvbhgtsy`. It refuses non-interactive input, a mismatched project reference/endpoint, non-PostgreSQL-17 servers, missing `auth.uid()`, a pre-existing CompanyScope schema, or an unsafe existing role. It will not run if `psql` is missing.
+The script reconnects read-only for preflight, prints the plan, then requires the exact terminal confirmation `APPLY yyltvqmkupinvvbhgtsy`. It refuses non-interactive input, a mismatched project reference/endpoint, non-PostgreSQL-17 servers, a pre-existing CompanyScope schema, or an unsafe existing role. It will not run if `psql` is missing.
 
 The script creates or normalizes only these roles:
 
@@ -58,7 +58,7 @@ From `backend/`, run the post-provision check and then apply the reviewed applic
 
 ## Scope and security boundary
 
-The migration requires `companyscope_app` and Supabase Auth's `auth.uid()` before it applies its grants and policies. This script checks those prerequisites. The migration owns all application schema DDL. `anon` and `authenticated` do not receive CompanyScope table grants from it. The RLS policies and composite workspace foreign keys are not operational tenant isolation until access-token validation, transaction-local claim setting, membership provisioning, and live negative tests are implemented. No company-data endpoints should be exposed before those controls are complete.
+The migration requires the `companyscope_app` role and fails explicitly if it is missing. It does not access the Supabase `auth` schema or require `auth.uid()`. Alembic remains the sole application schema migration mechanism. `anon` and Supabase's `authenticated` role do not receive CompanyScope table grants from it. The RLS policies and composite workspace foreign keys are not operational tenant isolation until access-token validation, transaction-local user-context setting, membership provisioning, and live negative tests are implemented. No company-data endpoints should be exposed before those controls are complete.
 
 Never run destructive/integration tests against this Supabase project. The PostgreSQL test fixtures reject non-local database hosts and require a database name ending in `_test`; do not weaken those checks. See [PostgreSQL integration testing](postgres_integration_testing.md).
 

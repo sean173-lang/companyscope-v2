@@ -1,0 +1,1 @@
+"""CompanyScope API application."""

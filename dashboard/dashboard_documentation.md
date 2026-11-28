@@ -1,113 +1,53 @@
-# Round 1 BI Dashboard — Managing Partner
+# CompanyScope corporate-register dashboard
 
-## Delivery status
+## Delivery and validation status
 
-The final Tableau workbook is [`companyscope_legal_aid_intelligence_final.twbx`](companyscope_legal_aid_intelligence_final.twbx). It retains the seven stakeholder metric trends, KPI cards, financial-year filter, and year-over-year comparison. It removes the firm-level data source, its two profile worksheets, and their three filters. Its stakeholder metrics extract structure and Hyper payload match the original Tableau-generated template exactly. **Manual Tableau Public verification is complete:** the workbook opens, all seven metrics render, and the Financial Year filter was tested and works. **Instructor approval of Tableau as the Power BI alternative is pending.**
+The active Tableau deliverable is [`companyscope_corporate_register_intelligence.twbx`](companyscope_corporate_register_intelligence.twbx). It retains the native workbook metadata, seven trend worksheets, annual financial-year filter, KPI references, comparison narrative, layout and packaged Hyper extract connection from the existing CompanyScope workbook. The views now use the official Companies House Table A1 series. The package contains one embedded Hyper extract and does not package a CSV.
 
-The final dashboard has seven annual metric trend worksheets and one native financial-year filter. The KPI cards show source-derived 2024–25 values, and the comparison shows 2023–24 to 2024–25 movement; both are fixed reference values and do not recalculate when the year filter changes. The seven charts are arranged in two columns, with the final trend chart spanning the dashboard width.
+Automated checks: the XLSX Table A1 parser validated 10 annual rows and 70 numeric values; the packaged Hyper extract has 10 rows, eight typed columns (year plus seven integer measures), and matches the processed CSV. The workbook package has one Hyper file reference and seven metric worksheets. Separately, the project owner reports personally opening and testing the replacement workbook in Tableau Public: all seven charts render, all ten financial years are displayed, the financial-year filter works, and latest-year KPI figures are visible. Instructor Tejal explicitly approved Tableau as the Power BI alternative. This manual verification is owner-reported and separate from automated XML/ZIP/Hyper checks.
 
-Remaining cosmetic limitations: the final chart spans both columns, leaving an asymmetrical last row; Tableau's native filter control and static text-based KPI/callout cards are less polished than the React Obsidian interface. The KPI and comparison values are fixed to the documented years and are not responsive to the filter.
+## Narrative and source
 
-The final workbook contains only the stakeholder metrics Tableau Hyper extract, copied byte-for-byte from the genuine CompanyScope template. The firm-level CSV remains part of the research dataset but is not packaged or connected in this workbook. The workbook preserves the template's native metadata and extract connection structure. Structural and normalized [Tableau XSD](https://github.com/tableau/tableau-document-schemas) validation passed; manual Tableau Public testing also confirmed opening, rendering, and Financial Year filtering.
+The dashboard presents UK register scale, annual incorporation and dissolution activity, restorations, and end-of-period status categories. In 2025–26, Table A1 reports 5,479,045 companies on the register at year end; the effective register count is 4,930,634. Incorporations were 815,277 and dissolutions were 787,120. Relative to 2024–25, these represent +0.94% total register, +1.20% effective register, +1.67% incorporations and +8.31% dissolutions. These are calculated from the source totals.
 
-The dashboard uses the seven documented stakeholder metrics. It does not change the application, database, or source data.
+The dashboard is context for an evidence-backed corporate research product. It does **not** show law-firm workload, customer demand, company-level change, current active trading status, ROI, time savings or AI quality.
 
-## Executive narrative
+Primary source: Companies House, [Companies register activities: statistical release April 2025 to March 2026](https://www.gov.uk/government/statistics/companies-register-activities-statistical-release-april-2025-to-march-2026/companies-register-activities-statistical-release-april-2025-to-march-2026), Table A1, released 25 June 2026. Source workbook: [`data/raw/Companies_register_activities_April_2025_to_March_2026.xlsx`](../data/raw/Companies_register_activities_April_2025_to_March_2026.xlsx). Prepared data: [`data/processed/companies_house_register_metrics.csv`](../data/processed/companies_house_register_metrics.csv). Provenance and terms: [`data/README.md`](../data/README.md).
 
-**Headline:** *A changing legal-services footprint makes trustworthy, current evidence useful.*
+## Seven metrics
 
-The dashboard gives a managing partner a clear view of criminal legal-aid firm observations, workload, nominal fees, source size bands, and geographic distribution over 2014–15 to 2024–25. The figures show the public dataset's legal-aid segment; they do not describe all law firms or corporate research activity.
-
-CompanyScope's opportunity is a workflow for researching companies from permitted public records: collect dated evidence, surface conflicting claims, and make changes reviewable. This dataset is sector context, not evidence of customer demand, product ROI, time savings, or AI accuracy. The case for evidence discipline is separately supported by the SRA's [AI warning notice](https://www.sra.org.uk/solicitors/guidance/misuse-ai/) and [technology assurance research](https://www.sra.org.uk/sra/research-publications/technology-legal-services/).
-
-## Source files
-
-Use these committed files from the repository root:
-
-- `data/processed/legal_aid_stakeholder_metrics.csv` — verified annual reference table with the seven metrics; its values are embedded in the final workbook's native Hyper extract.
-- `data/processed/legal_aid_firms_clean.csv` — one pseudonymous firm-year row. It remains a documented dataset, but was removed from the final Tableau package along with the unsupported profile views.
-- Field definitions, provenance, and licensing: [`data/data_dictionary.md`](../data/data_dictionary.md) and [`data/README.md`](../data/README.md).
-- Official source: Ministry of Justice, [Legal aid statistics: October to December 2025 data files](https://www.gov.uk/government/statistics/legal-aid-statistics-october-to-december-2025-data-files), *Criminal legal aid data share data 2025*. The extract contains the `Solicitor firms` category only.
-
-For the primary source, preserve the existing grain: a row is one anonymized solicitor firm in one financial year. `firm_id` is pseudonymized and cannot be joined to a company name or Companies House number.
-
-## Seven stakeholder metrics
-
-All seven are required on the dashboard. At the default `2024-25` view, expected values are:
-
-| Metric | Tableau definition | 2024–25 | Managing partner relevance |
+| Metric | Field / calculation | 2025–26 | Stakeholder relevance |
 | --- | --- | ---: | --- |
-| Firms with observation | `COUNTD([firm_id])` | 1,116 | Count of firms represented by a source row that year; not all operating firms. |
-| Medium source-category firms | Distinct `firm_id` where `firm_size_category` starts with `Medium` | 132 | Legal-aid segment count in the source's medium band (5–25 partners). |
-| Medium source-category share | Medium source-category firms / firms with observation | 11.83% | Share within this filtered legal-aid dataset and year. It is not the share of 50–250 employee firms. |
-| Total claim workload | `SUM([total_claim_workload])` | 968,001 | Published workload units for observed legal-aid firms; retain the source's definition. |
-| Total claim fees | `SUM([total_claim_fees_gbp])` | £803,248,206 | Aggregate nominal GBP legal-aid fees in the dataset; not firm revenue or total market turnover. |
-| Median claim fees per firm | `MEDIAN([total_claim_fees_gbp])` | £433,903 | Median nominal GBP fee amount across observed firm-year rows; not total firm income. |
-| Regions with known value | Distinct `region`, excluding blank and literal `Unknown` | 10 | Number of named regions represented in that filtered slice; not a coverage or access score. |
+| Total register at year end | `companies_total_register_end` | 5,479,045 | Overall register scale; includes companies in liquidation and course of dissolution. |
+| Effective register at year end | `companies_effective_register_end` | 4,930,634 | The source's effective-register measure; do not equate it with actively trading businesses. |
+| Incorporations | `company_incorporations` | 815,277 | New company-registration events during the year. |
+| Dissolutions | `company_dissolutions` | 787,120 | Dissolution events during the year. |
+| Restored companies | `companies_restored` | 6,951 | Companies restored to the register during the year. |
+| Companies in liquidation | `companies_in_liquidation` | 109,421 | End-of-period status count. |
+| In course of dissolution | `companies_in_course_of_dissolution` | 438,990 | End-of-period status count. |
 
-The table's displayed figures are verified against both the firm-year rows and the published metrics CSV by `scripts/data/validate_round1_dashboard.py`.
+The year filter controls all seven annual trends. Dashboard KPI figures and the 2024–25 to 2025–26 comparison are source-derived reference callouts, fixed to the documented latest periods; they do not recalculate with filter changes. The comparison is +51,258 (+0.94%) total register, +58,341 (+1.20%) effective register, +13,413 (+1.67%) incorporations, +60,385 (+8.31%) dissolutions, +503 (+7.80%) restorations, −2,997 (−2.67%) in liquidation, and −4,086 (−0.92%) in course of dissolution.
 
-## Default comparison callouts
+## Limitations
 
-The landing view selects 2024–25 for the KPI cards and compares it with 2023–24. These are descriptive source-data comparisons:
+1. Table A1 covers UK companies registered under the Companies Act 2006. The Channel Islands and Isle of Man are excluded.
+2. The workbook says figures can vary slightly across years and tables because of extraction timing. Other Companies House sources may use broader entity coverage.
+3. Total register is not an active-company count. The source explicitly includes liquidation/course-of-dissolution categories; the effective measure should retain its published name and definition.
+4. The dataset is aggregate by year and has no company identifiers, law-firm observations or user activity.
+5. The numbers cannot establish the 50–250 employee customer segment, willingness to pay, market demand, CompanyScope accuracy, time saved, ROI or legal outcomes.
+6. The Tableau dashboard uses aggregate annual register statistics. It has no company-level observations, firm-specific change records or law-firm usage data.
 
-| Metric | 2023–24 | 2024–25 | Change | Relative change |
-| --- | ---: | ---: | ---: | ---: |
-| Firms with observation | 1,150 | 1,116 | −34 | −2.96% |
-| Medium source-category firms | 144 | 132 | −12 | −8.33% |
-| Medium source-category share | 12.52% | 11.83% | −0.69 percentage points | — |
-| Total claim workload | 913,560 | 968,001 | +54,441 | +5.96% |
-| Total claim fees (nominal GBP) | £746,786,119 | £803,248,206 | +£56,462,087 | +7.56% |
-| Median fees per observed firm-year (nominal GBP) | £398,946.50 | £433,903 | +£34,956.50 | +8.76% |
-| Regions with known value | 10 | 10 | 0 | — |
-
-The values above are recalculated from the committed CSVs. The percentage comparison is `(current / prior) - 1`; the source-medium share change is a percentage-point subtraction. Do not describe fee increases as real growth: values are nominal, not inflation-adjusted. Do not infer why counts or amounts changed.
-
-## Tableau workbook construction
-
-### Tableau verification and approval
-
-The committed `companyscope_legal_aid_intelligence_final.twbx` is the verified submission workbook. The project owner manually opened it in Tableau Public, confirmed that all seven metrics render, and tested the Financial Year filter successfully. Automated structural checks confirmed that the workbook contains only the seven metric worksheets, one year filter, and the original template's metrics Hyper extract. The extract's 11 rows, eight column types, and all 77 metric values were checked against the source CSV. A template-normalized copy passed the official version-matched Tableau XSD; that check supplements, but does not replace, the successful manual Tableau test.
-
-**Instructor approval of Tableau as the Power BI alternative is pending.**
-
-To reproduce the visual verification, open `dashboard/companyscope_legal_aid_intelligence_final.twbx` in Tableau Public, confirm all seven trend views render, and change the Financial Year selection to verify that the trend views update. KPI cards and the 2023–24 → 2024–25 comparison remain fixed source references.
-
-The dashboard's seven KPI cards and comparison are fixed source references; changing the financial-year filter does not recalculate them.
-
-### Dashboard use in Tableau
-
-- Use the financial-year dropdown to filter the seven annual trend views.
-- Read the KPI cards as 2024–25 values and the comparison as the fixed 2023–24 → 2024–25 change.
-- Keep the scope and limitations text visible when rearranging dashboard components.
-
-## Visual identity and accessibility
-
-- Obsidian: background `#090B12`; panel `#171B29`; accents `#9B87F5`, `#638BFF`; primary text `#F4F4F8`; caveat `#E8BD67`.
-- Use restrained color: one primary trend color and one comparison color; do not imply that a rise is good or a fall is bad.
-- Use readable labels, high contrast, direct end labels where they reduce lookup, and descriptive tooltips. Do not encode series by color alone; keep a visible legend and distinct marker/line patterns.
-- Avoid 3D charts, maps from region names without geographic data, dual axes, and truncated bar axes.
-- Keep critical caveats visible on the dashboard, not only in a tooltip or this document.
-
-## Data limitations and interpretation guardrails
-
-1. The dataset is limited to solicitor firms identified in this criminal legal-aid data share, not every UK legal-services firm or all practice areas.
-2. It covers England and Wales and financial years 2014–15 through 2024–25; it says nothing about German firms.
-3. Firm IDs are pseudonymized. Do not present rows as named companies, connect them to Companies House, or treat them as a prospect list.
-4. `firm_size_category` is partner-based; `Medium (5 – 25 partners)` is not 50–250 employees. This source cannot establish the target firm's employee count.
-5. Fees are nominal GBP and not inflation-adjusted. `total_claim_fees_gbp` is legal-aid fees in this dataset, not total firm revenue.
-6. `firms_with_observation` means distinct IDs with a row in the selected financial year, not verified operating firms or the complete sector population.
-7. The Ministry of Justice documents data-collection/system disruption in the broader series. Display time trends descriptively and do not infer causal drivers, firm closures, or underlying demand from changes alone.
-8. No metric on this dashboard measures CompanyScope ROI, time savings, AI quality, market size, customer demand, or legal outcomes.
-
-## Reproduction and validation
+## Reproduction and checks
 
 From the repository root:
 
 ```bash
 .venv/bin/python scripts/data/prepare_round1_dataset.py
 .venv/bin/python scripts/data/validate_round1_dashboard.py
-.venv/bin/python -m ruff check scripts/data
+python3 -m pip install --target /tmp/companyscope-tableau-deps tableauhyperapi
+PYTHONPATH=/tmp/companyscope-tableau-deps python3 scripts/data/rebuild_tableau_dashboard.py
 ```
 
-The validation script independently recomputes all seven metrics for each of the 11 years from `legal_aid_firms_clean.csv`, compares all values to `legal_aid_stakeholder_metrics.csv`, and prints the latest-year KPIs and 2023–24 to 2024–25 comparisons. Any mismatch exits with an assertion failure. The source-download command is in [data/README.md](../data/README.md); it is not required to build the Tableau workbook if the committed files are present.
+The first two commands use the Python standard library. The third requires `tableauhyperapi`; the current workflow installs it only into `/tmp/companyscope-tableau-deps` to avoid changing project dependencies. The refresh script preserves the workbook XML and refreshes its packaged Hyper extract from the validated CSV.
+
+The project owner reports confirming all seven trends render, all ten years display, the Financial Year filter updates the views, and latest-year KPI values are visible. Instructor approval as a Power BI alternative is confirmed by the project owner. Automated structural checks do not replace or overstate that manual user test.

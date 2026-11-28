@@ -91,6 +91,13 @@ Database schema, migration, role, and hosted Supabase guidance is in [docs/datab
 
 ## Round 1 research and dataset
 
-The Round 1 sector research, opportunities/risks, and evaluated use cases are in [`research/`](research/). A real public Ministry of Justice legal-sector dataset, its clean Tableau/Power BI extracts, provenance/licensing, data dictionary, and reproducible scripts are in [`data/`](data/README.md). These are research deliverables; they do not change the live database. Dataset observations are clearly separated from product assumptions and hypothetical validation scenarios.
+The Round 1 research, opportunities/risks, and evaluated use cases are in [`research/`](research/). The public Companies House corporate-register statistics, their provenance/licensing, seven-metric data dictionary, and reproducible extraction/validation scripts are documented in [`data/`](data/README.md). They are aggregate register observations and do not establish law-firm demand or CompanyScope performance.
 
-The executive Tableau dashboard design, calculations, validation, and exact workbook build instructions are in [`dashboard/dashboard_documentation.md`](dashboard/dashboard_documentation.md).
+The seven-metric Companies House Tableau dashboard, calculations and owner-reported manual rendering/filter tests are in [`dashboard/dashboard_documentation.md`](dashboard/dashboard_documentation.md). Tableau was explicitly approved by instructor Tejal as the Power BI alternative.
+
+## Round 1 submission files
+
+- Designated executive pitch: [`presentation/CompanyScope_Round1_Executive_Pitch.pptx`](presentation/CompanyScope_Round1_Executive_Pitch.pptx) and [`presentation/CompanyScope_Round1_Executive_Pitch.pdf`](presentation/CompanyScope_Round1_Executive_Pitch.pdf). The PPTX contains seven corporate-register slides. The supplied PDF opens as six pages and contains the obsolete legal-aid analysis; it is not a consistent submission copy. It has been preserved byte-for-byte and needs a corrected seven-page PDF from the approved PPTX.
+- Tableau dashboard: [`dashboard/companyscope_corporate_register_intelligence.twbx`](dashboard/companyscope_corporate_register_intelligence.twbx). The owner reports that all seven charts render, all ten financial years are displayed, the year filter works, and latest-year KPI figures are visible. Instructor Tejal approved Tableau as the Power BI alternative.
+- Cost and schedule proposal: [`cost_estimation/cost_analysis.md`](cost_estimation/cost_analysis.md) and [`cost_estimation/timeline_estimate.md`](cost_estimation/timeline_estimate.md): POC closeout €3,250 / 1–2 weeks; supervised pilot €9,750 / 3–4 weeks; limited production deployment €19,500 / 6–8 weeks. Total: €32,500 / 10–14 weeks, conditional on phase gates.
+- Final requirements and limitations: [`docs/round1_delivery_audit.md`](docs/round1_delivery_audit.md).

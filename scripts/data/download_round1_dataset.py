@@ -1,14 +1,7 @@
-"""Download the latest MoJ archive and keep only solicitor-firm data.
-
-The ZIP also contains individual solicitor and trainee rows. They are filtered
-out in memory and never written to disk by this script.
-"""
-
+"""Download the pinned public Companies House annual statistics workbook."""
 from __future__ import annotations
 
-import csv
 import hashlib
-import io
 import os
 import tempfile
 import urllib.request
@@ -16,83 +9,34 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-URL = "https://assets.publishing.service.gov.uk/media/69c2b01e380a2a73a7cf9dde/criminal_legal_aid_data_share_2025.zip"
-DESTINATION = ROOT / "data/raw/criminal_legal_aid_solicitor_firms_2025.csv"
-SOURCE_FIELDS = {
-    "year": "financial_year",
-    "pseudonymised_id": "firm_id",
-    "region": "region",
-    "firm_constitution_type": "constitution_type",
-    "firm_size": "firm_size_category",
-    "firm_overall_turnover_band": "overall_turnover_band",
-    "firm_specialisation": "criminal_work_specialisation",
-    "fee_income_band": "criminal_legal_aid_fee_income_band",
-    "total_workload": "total_claim_workload",
-    "total_fees": "total_claim_fees_gbp",
-    "agfs_workload": "agfs_workload",
-    "agfs_fees": "agfs_fees_gbp",
-    "lgfs_workload": "lgfs_workload",
-    "lgfs_fees": "lgfs_fees_gbp",
-    "cl_workload": "cl_workload",
-    "cl_fees": "cl_fees_gbp",
-    "vhcc_workload": "vhcc_workload",
-    "vhcc_fees": "vhcc_fees_gbp",
-    "cps_fees": "cps_fees_gbp",
-    "joiners": "joiners",
-    "last_active_year": "last_active_year",
-    "returner": "returner",
-}
+URL = "https://assets.publishing.service.gov.uk/media/6a3d1a97eaee00074150f4df/Companies_register_activities_April_2025_to_March_2026.xlsx"
+SHA256 = "1122b57e284a72c603944c305d04800a5afd1896fff784d72bab9017e5b6e0f9"
+DESTINATION = ROOT / "data/raw/Companies_register_activities_April_2025_to_March_2026.xlsx"
 
 
 def main() -> None:
     DESTINATION.parent.mkdir(parents=True, exist_ok=True)
-    request = urllib.request.Request(URL, headers={"User-Agent": "CompanyScope-Round1-Research/1.0"})
-    archive = bytearray()
+    request = urllib.request.Request(URL, headers={"User-Agent": "CompanyScope-Round1-Dataset/1.0"})
     digest = hashlib.sha256()
-    with urllib.request.urlopen(request, timeout=60) as response:
-        if response.status != 200:
-            raise RuntimeError(f"Source download returned HTTP {response.status}")
-        while chunk := response.read(1024 * 1024):
-            digest.update(chunk)
-            archive.extend(chunk)
-
-    fd, temporary = tempfile.mkstemp(prefix="round1-dataset-", dir=DESTINATION.parent)
-    count = 0
+    fd, temporary = tempfile.mkstemp(prefix="companies-house-", dir=DESTINATION.parent)
     try:
-        with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
-            csv_names = [name for name in zipped.namelist() if name.lower().endswith(".csv")]
-            if len(csv_names) != 1:
-                raise RuntimeError("Expected exactly one CSV in official archive")
-            with zipped.open(csv_names[0]) as raw:
-                reader = csv.DictReader(io.TextIOWrapper(raw, encoding="utf-8-sig", newline=""))
-                required = set(SOURCE_FIELDS) | {"category"}
-                missing = required - set(reader.fieldnames or [])
-                if missing:
-                    raise RuntimeError(
-                        f"Official data archive schema changed: {', '.join(sorted(missing))}"
-                    )
-                with os.fdopen(fd, "w", encoding="utf-8", newline="") as output:
-                    writer = csv.DictWriter(
-                        output, fieldnames=list(SOURCE_FIELDS.values()), lineterminator="\n"
-                    )
-                    writer.writeheader()
-                    for row in reader:
-                        if row.get("category") == "Solicitor firms":
-                            writer.writerow(
-                                {target: row[source] for source, target in SOURCE_FIELDS.items()}
-                            )
-                            count += 1
-        if count == 0:
-            raise RuntimeError("Official data archive contained no solicitor-firm rows")
+        with os.fdopen(fd, "wb") as output, urllib.request.urlopen(request, timeout=60) as response:
+            if response.status != 200:
+                raise RuntimeError(f"Official source returned HTTP {response.status}")
+            while chunk := response.read(1024 * 1024):
+                digest.update(chunk)
+                output.write(chunk)
+        if digest.hexdigest() != SHA256:
+            raise RuntimeError("Downloaded workbook checksum differs from the reviewed source")
+        with zipfile.ZipFile(temporary) as workbook:
+            if "xl/workbook.xml" not in workbook.namelist() or "xl/sharedStrings.xml" not in workbook.namelist():
+                raise RuntimeError("Downloaded file is not the expected Excel workbook")
         os.chmod(temporary, 0o644)
         os.replace(temporary, DESTINATION)
     except Exception:
         Path(temporary).unlink(missing_ok=True)
         raise
-
-    print(f"Saved {count:,} firm-year rows ({DESTINATION.stat().st_size:,} bytes).")
-    print(f"Source ZIP SHA-256: {digest.hexdigest()}")
-    print(f"Source: {URL}")
+    print(f"Saved verified official workbook: {DESTINATION}")
 
 
 if __name__ == "__main__":

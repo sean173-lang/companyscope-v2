@@ -111,10 +111,27 @@
       }
     ]
   },
-  "langsmith_trace_verified": false,
-  "langsmith_trace_id": null,
+  "langsmith_trace_verified": true,
+  "langsmith_trace_id": "9c2fef9d-6bb0-4004-b11e-3eba1a21688d",
   "human_review_required": true,
   "legal_reliance_permitted": false,
   "credentials_or_tokens_saved": false,
-  "raw_source_content_saved": false
+  "raw_source_content_saved": false,
+  "langsmith_trace_verification": {
+    "initial_runner_response": {
+      "verified": false,
+      "trace_id_present": false,
+      "meaning": "Immediate verification failed; the response did not provide a verified trace ID."
+    },
+    "subsequent_independent_read_only_verification": {
+      "correlation_method": "Matched project, run name, company hash, jurisdiction and execution time.",
+      "matching_runs": 1,
+      "trace_id": "9c2fef9d-6bb0-4004-b11e-3eba1a21688d",
+      "status": "succeeded",
+      "end_time_present": true,
+      "error_present": false,
+      "finding_count": 5
+    },
+    "limitation": "The initial transient read response or exception was not retained. Delayed trace visibility cannot be distinguished from a temporary lookup failure. No retry mechanism was implemented."
+  }
 }

@@ -1,11 +1,11 @@
 # CompanyScope 2.0 — Delivery Timeline Estimate
 
-**Planning basis:** 27 November 2026
-**Status:** forward-looking schedule estimate, not a project commitment or report of completed milestones.
+**Planning basis:** 28 November 2026
+**Status:** forward-looking schedule estimate, not a project commitment. The n8n retention smoke test and two authenticated Tesco research runs are already complete; remaining POC closeout is review, security-test and acceptance.
 
 ## Current starting point
 
-The repository contains the Obsidian React/TypeScript client, FastAPI service, Supabase PostgreSQL schema and RLS foundation, verified-JWT/workspace access code, provider adapters, usage accounting, an inactive n8n research workflow, and LangSmith tracing hooks. The hosted Supabase project is available. A verified end-to-end corporate research run has **not** been evidenced. In particular, no full research execution, persisted research report, or LangSmith trace is claimed as complete. A safe n8n retention check and a successful authenticated Tesco run remain prerequisites for POC acceptance.
+The repository contains the Obsidian React/TypeScript client, FastAPI service, Supabase PostgreSQL schema and RLS foundation, verified-JWT/workspace access code, provider adapters, usage accounting, an n8n workflow, and LangSmith tracing hooks. Two genuine Tesco PLC runs have completed; both produced persisted research records and were matched to successful LangSmith traces. The second run’s immediate trace verification failed, then an independent read-only check verified the completed trace. POC closeout remains subject to review, isolation-test and submission acceptance gates.
 
 The schedule assumes that existing implementation is retained and corrected where tests or the first real execution expose defects. It does not budget a rewrite. It assumes one delivery team, one medium-sized law-firm sponsor, timely access to security/IT decision-makers, and provider accounts approved for the planned use.
 
@@ -13,7 +13,7 @@ The schedule assumes that existing implementation is retained and corrected wher
 
 | Stage | Estimated elapsed time | Main outcome | Gate to next stage |
 | --- | --- | --- | --- |
-| POC closeout | 3–4 weeks | One controlled, human-reviewed corporate research flow with verifiable evidence and persistence. | Acceptance criteria below pass, including authenticated execution and safe handling of secrets and execution data. |
+| POC closeout | 3–4 weeks | Close review, security-test and acceptance gates for the existing authenticated corporate research flow. | Qualified review of both reports, isolated PostgreSQL security tests, operational review and sponsor acceptance. |
 | Single-firm pilot | 6–10 additional weeks | Limited use with an agreed practice group, feedback, operational procedures and measured cost/quality baseline. | Sponsor accepts pilot findings; security/privacy risks have owners and no unresolved critical issue remains. |
 | Production deployment | 12–20 additional weeks | Hardened customer-facing release with operational controls, support, backup/recovery and approved governance. | Formal production-readiness sign-off from CompanyScope and the firm's legal, security and IT owners. |
 
@@ -25,9 +25,9 @@ Indicative total from the current state is **21–34 weeks**. Procurement, vendo
 | --- | --- | --- | --- | --- |
 | P0 — scope and operating boundaries | Week 1 | CompanyScope product owner; firm sponsor/research lead | Named intended users; approved POC purpose; agree UK-only first run and data handling. | A written POC scope names the supported jurisdiction, intended research output, permitted data, reviewer and excluded legal decisions. |
 | P1 — safe environment and access | Week 1 | Platform/backend owner; security/privacy owner; firm IT | Provider budgets/accounts; test user/workspace; TLS and secret configuration; approved n8n access. | JWT validation and workspace membership are verified; provider credentials remain server-side; no browser or n8n credential copy is needed; test data retention is documented. |
-| P2 — n8n payload-retention check | Week 1–2 | Platform/backend owner; security/privacy owner | Authenticated n8n editor/API access; an isolated no-op test workflow; execution-save settings confirmed. | A harmless dummy-header execution returns the expected response; its payload is absent from retained execution data; only the temporary workflow is removed; existing workflows and credentials remain unchanged. |
-| P3 — authenticated Tesco research execution | Week 2–3 | Platform/backend owner; firm research reviewer | P2 passes; explicit spend approval; Companies House, Tavily and OpenAI credentials; backend and n8n connectivity; workspace membership. | One real request is deliberately authorized; actual Companies House, Tavily and OpenAI usage is recorded; company, source links, finding verification states and report persist in the authorized workspace; human review is required and legal reliance is prohibited by the response. A trace is accepted only if its successful submission and real LangSmith record are verified. |
-| P4 — POC review and decision | Week 3–4 | Firm sponsor; product owner; reviewer; security owner | P3 artifact and actual cost evidence; user review session. | Sponsor signs off on report usefulness, evidence transparency and remaining risks; POC outcomes are based on this observed run, not an assumed success; decision is recorded to stop, iterate or enter pilot. |
+| P2 — n8n payload-retention check **(complete)** | Completed | Platform/backend owner; security/privacy owner | Authenticated n8n access; isolated no-op test workflow; execution-save settings. | A harmless dummy-header execution returned the expected response. The dummy marker was absent after the hard-prune interval; existing workflow and credential counts were preserved. Payload bytes may persist until pruning. |
+| P3 — authenticated Tesco research execution **(complete)** | Two runs completed | Platform/backend owner; firm research reviewer | Authenticated workspace, Companies House, Tavily and OpenAI configuration; explicit authorization for the recorded requests. | Two runs persisted reports and evidence relationships. Two successful LangSmith traces were verified; for the second run, immediate verification failed and a later independent read-only query found the completed trace. Human review is still outstanding. No new provider request is implied by this milestone. |
+| P4 — POC review and decision | Week 3–4 | Firm sponsor; product owner; reviewer; security owner | Both existing POC artifacts and a qualified review session; no provider invoice is currently available. | Sponsor records a decision to stop, iterate or enter pilot based on both observed runs, qualified review, documented risks and the absence of reconciled provider invoices. |
 
 If P2 cannot be safely completed, do not send a user token or company research payload through n8n. If P3 is blocked by provider configuration, database permissions or source matching, record the failure stage and cost; do not substitute mock data for a claimed real result.
 
@@ -71,9 +71,9 @@ Roles may be combined in the POC, but security approval and legal/research accep
 
 ## Schedule dependencies and risks
 
-- **n8n safe execution evidence:** no research execution should use a forwarded user credential until a no-op dummy-header execution proves that the configured settings prevent payload retention.
+- **n8n retention boundary:** the no-op test demonstrated the dummy marker was absent after the configured hard-prune interval. Payload bytes may remain in the local database before pruning; the product path uses a single-use grant rather than forwarding a user credential.
 - **Provider approval and account terms:** public list prices do not establish that the configured accounts permit the intended commercial use, retention, geographic processing or firm data categories.
-- **No POC success evidence yet:** Tesco is the proposed first UK test company. Its research request is paid/usage-bearing and requires explicit approval at the time of execution; no result is presumed.
+- **POC evidence is limited:** two Tesco PLC executions are persisted and have successful traces, but two runs do not establish general reliability, semantic accuracy, customer demand, ROI or production readiness. No provider invoice or reconciled cash cost is available.
 - **Tenant isolation:** tenant security is not accepted solely from schema design. The isolated PostgreSQL integration suite must demonstrate authorization and cross-workspace denial before pilot company data is used.
 - **Legal review:** public sources can be incomplete, stale or conflicting. A lawyer must review evidence and findings before legal reliance.
 - **n8n deployment and licensing:** current local n8n is not a production hosting commitment. Choose durable database, backups, secret management and license posture before production.

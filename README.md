@@ -1,6 +1,6 @@
 # CompanyScope 2.0
 
-CompanyScope is a corporate intelligence platform foundation for law firms. Phase 1 provides a React/TypeScript client and FastAPI service; Phase 2 adds a PostgreSQL schema, workspace RLS policies, persistence services, and the authenticated Secure Integration Center. The hosted Supabase project is operational with initial schema revision `20261127_01`; revision `20261127_02` must be applied before the Integration Center usage endpoints are used. The dashboard contains no company or analytics sample data.
+CompanyScope is a corporate intelligence platform for law firms. The React/TypeScript client calls the FastAPI service directly for authenticated company research; the separate Round 1 n8n POC uses a FastAPI-issued, single-use grant. PostgreSQL persistence, workspace RLS policies, repositories, and the authenticated Secure Integration Center are implemented. A read-only Alembic check on 28 November 2026 reported hosted Supabase revision `20261128_04` as head. The interface does not use fabricated company records or analytics metrics; research data is workspace-specific.
 
 ## Requirements
 
@@ -46,7 +46,7 @@ npm run dev -- --host 127.0.0.1
 
 Open the Vite URL printed by npm (normally `http://127.0.0.1:5173`). The client polls `http://127.0.0.1:8011/api/v1/health` every 30 seconds and shows live connecting, connected, unavailable, and retry states. API docs are at `http://127.0.0.1:8011/docs`.
 
-For authenticated integrations, configure the public Supabase URL/anon key in `frontend/.env.example`'s corresponding `VITE_` variables, and provider credentials plus JWT verification settings only in `backend/.env`. Apply schema updates from `backend/` with `../.venv/bin/python -m alembic upgrade head`. See [Secure Integration Center setup](docs/integration_center.md). Connection checks require an authenticated workspace and explicit confirmation; this implementation does not run any provider checks automatically.
+For authenticated integrations, configure the public Supabase URL and publishable/anon key in the ignored `frontend/.env` using `frontend/.env.example` as the template. Keep provider credentials and JWT verification settings only in ignored `backend/.env`. Apply reviewed schema updates from `backend/` with `../.venv/bin/python -m alembic upgrade head`. See [Secure Integration Center setup](docs/integration_center.md). Connection checks require an authenticated workspace and explicit confirmation; this implementation does not run any provider checks automatically.
 
 The system status card also displays the health response's database state (`Not configured`, `Connected`, or `Unavailable`). `Connected` requires both database reachability and a runtime role without superuser, RLS bypass, privileged membership, or table ownership. A configured but unreachable or unsafe-role database does not prevent the API server from starting.
 

@@ -4,7 +4,7 @@ CompanyScope uses SQLAlchemy 2.x models with PostgreSQL UUID identifiers, UTC `T
 
 Company register identity is unique within a workspace by `(workspace_id, jurisdiction, register_id)`. Separate workspaces may keep independent profile records while duplicates within one workspace are prevented. Snapshot version is unique per company; report version is unique per company and report type. Snapshot and report fingerprints are SHA-256 hashes constrained to 64 lowercase hexadecimal characters.
 
-Findings use explicit states `supported`, `conflicting`, `unverified`, and `inference`. Evidence, report, run, and watchlist relationships use composite workspace foreign keys to prevent cross-workspace references by identifier alone. API usage records provider, operation, latency, outcome, token counts, optional estimated cost, provider usage units, a safe error code, and optional research run. It has no credential or authorization-header columns. Revision `20261127_02` adds the optional cost/unit/error fields; unknown costs remain NULL.
+Findings use explicit states `supported`, `conflicting`, `unverified`, and `inference`. Evidence, report, run, and watchlist relationships use composite workspace foreign keys to prevent cross-workspace references by identifier alone. API usage records provider, operation, latency, outcome, token counts, optional estimated cost, provider usage units, a safe error code, and optional research run. It has no credential or authorization-header columns. Revision `20261127_02` adds the optional cost/unit/error fields; revision `20261127_03` adds the RLS-protected one-use research grant; revision `20261128_04` binds UK grants to the selected registry number. Unknown costs remain NULL.
 
 ## Entity relationship diagram
 
@@ -43,7 +43,7 @@ Alembic in `backend/migrations/` is the sole source of truth for CompanyScope ap
 ../.venv/bin/python -m alembic revision --autogenerate -m "describe schema change"
 ```
 
-Review generated migrations manually before applying them. Hosted Supabase has revision `20261127_01`; run `alembic upgrade head` using the migration role to apply later reviewed revisions such as `20261127_02`.
+Review generated migrations manually before applying them. A read-only `alembic current` check on 28 November 2026 reported hosted Supabase revision `20261128_04` as head. To apply future reviewed revisions, run `alembic upgrade head` using the separate migration role; never use the runtime role.
 
 For offline SQL rendering, use an inert placeholder only; this does not connect:
 
@@ -87,7 +87,7 @@ SELECT set_config('companyscope.user_id', :verified_user_id, true);
 
 The final `true` makes the setting local to the current transaction so it cannot leak through pooled connections. Never derive this value from an unverified request header or client-supplied user/workspace ID. A missing, empty or malformed setting matches no membership and denies access. Runtime database URLs and credentials must remain exclusively server-side; never expose them, or a Supabase `service_role` key, to clients. Do not trust a client-supplied workspace ID by itself.
 
-RLS and composite foreign keys have not been validated as a complete tenant boundary against live PostgreSQL integration tests. The Integration Center implements JWT validation and transaction-scoped user context, but company-data routes remain disabled until membership provisioning and live negative isolation tests pass. Unauthenticated health/status remains non-data only.
+RLS and composite foreign keys have not been validated as a complete tenant boundary against the isolated PostgreSQL integration suite; those tests remain skipped without a separately configured test database. Authenticated company-data routes are available through FastAPI after JWT and active-workspace membership checks, and persistence uses the restricted runtime role with RLS. Treat tenant isolation as designed and guarded, but not fully integration-tested or production-accepted until the negative cross-workspace suite passes. Unauthenticated health/status remains non-data only.
 
 Run the sanitized role preflight after configuring and migrating the database:
 

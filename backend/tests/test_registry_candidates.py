@@ -100,10 +100,10 @@ def test_registry_endpoint_requires_authentication() -> None:
 
 
 def test_registry_endpoint_returns_candidates_under_workspace_auth(monkeypatch) -> None:
-    from uuid import UUID
+    from uuid import uuid4
 
-    user_id = UUID("66c3211e-ec44-4ddb-b0d6-4f6474be6047")
-    workspace_id = UUID("de730c5b-453d-4eae-8727-2ab0a8bf0c35")
+    user_id = uuid4()
+    workspace_id = uuid4()
     app.dependency_overrides[get_authenticated_user] = lambda: user_id
     app.dependency_overrides[get_workspace_context] = lambda: WorkspaceContext(
         user_id,

@@ -14,7 +14,7 @@ This roadmap describes intended product sequencing. It is not a claim that later
 - Define SQLAlchemy models, versioned Alembic migration, workspace-scoped relational constraints, and optional PostgreSQL connectivity.
 - Prepare Supabase-oriented RLS policies, separate migration/application roles, sanitized database health, and persistence repositories/services.
 - Implement deterministic snapshot comparison and unit coverage.
-- Hosted Supabase is running PostgreSQL 17 with revision `20261127_01` applied. The Secure Integration Center adds verified JWT workspace access and a new usage-accounting revision; its live PostgreSQL authorization checks still require isolated integration-test verification.
+- Hosted Supabase is running PostgreSQL 17; a read-only Alembic check on 28 November 2026 reported revision `20261128_04` as head. The Secure Integration Center, server-validated JWT access, and usage accounting are implemented. The 10 destructive/security integration tests remain skipped unless an explicitly isolated PostgreSQL test database is configured; do not infer complete tenant-isolation acceptance from the schema alone.
 
 ## Phase 2B — Identity, workspace, and operational persistence
 
@@ -28,14 +28,13 @@ This roadmap describes intended product sequencing. It is not a claim that later
 - Configure provider keys only in backend server environments and expose sanitized, workspace-scoped status and usage.
 - Verify Supabase JWT signatures before setting transaction-local user context.
 - Add explicit confirmation for provider connection checks and avoid retries for quota-consuming calls.
-- Keep company-data endpoints disabled until tenant isolation tests pass against PostgreSQL.
+- Authenticated company-data routes are implemented behind JWT and workspace-membership checks, using the restricted RLS runtime role. Full PostgreSQL cross-workspace integration tests are still skipped unless an explicitly isolated test database is configured; tenant-isolation acceptance remains open.
 
 ## Phase 3 — Research and evidence
 
-- Implement German and UK company research through isolated OpenRegister and Companies House adapters.
-- Add source normalization, provenance, timestamps, freshness, and immutable research snapshots.
-- Generate evidence-backed reports with OpenAI and claim-level semantic evidence verification.
-- Instrument traces and evaluation datasets with LangSmith; track latency, failures, and spend.
+- **Round 1 POC delivered:** UK research through Companies House, Tavily evidence retrieval, structured OpenAI analysis, persisted snapshots/reports/findings/sources, and verified LangSmith traces. Two Tesco PLC runs completed and persisted successfully.
+- The app includes UK Companies House and German OpenRegister research adapters. The interactive registry candidate selector and reviewed runner currently support UK entity selection; German selectable-candidate orchestration remains future work.
+- Source provenance, timestamps, historical snapshots, verification states and LangSmith trace metadata are implemented. Claims still require qualified human review; semantic correctness is not established by trace presence.
 
 ## Phase 4 — Monitoring and platform operations
 

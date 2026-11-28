@@ -1,9 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent } from 'react'
-import { ArrowRight, Building2, Cable, CircleAlert, Coins, LoaderCircle, LogOut, Menu, Radio, ShieldCheck, X } from 'lucide-react'
+import { ArrowRight, Building2, Cable, CircleAlert, Coins, Gamepad2, LoaderCircle, LogOut, Menu, Radio, ShieldCheck, X } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
 import type { Session } from '@supabase/supabase-js'
 import { getWorkspaces, type WorkspaceOption } from './lib/integrations'
 import { supabase } from './lib/supabase'
+import SnakeEsqModal from './components/SnakeEsqModal'
 
 const CompanyWorkspace = lazy(() => import('./components/CompanyWorkspace'))
 const IntegrationCenter = lazy(() => import('./components/IntegrationCenter'))
@@ -59,6 +60,7 @@ export default function App() {
   const [workspaceId, setWorkspaceId] = useState('')
   const [workspaceLoading, setWorkspaceLoading] = useState(false)
   const [workspaceError, setWorkspaceError] = useState('')
+  const [gameOpen, setGameOpen] = useState(false)
 
   useEffect(() => {
     if (!supabase) { setAuthLoading(false); return }
@@ -146,6 +148,7 @@ export default function App() {
         <label className="workspace-label" htmlFor="workspace-select">WORKSPACE</label>
         <div className="workspace-picker"><span className="workspace-avatar">{currentWorkspace?.name.slice(0, 1) || 'W'}</span><select id="workspace-select" value={workspaceId} disabled={workspaceLoading || workspaces.length === 0} onChange={(event) => setWorkspaceId(event.target.value)} aria-label="Select active workspace"><option value="">{workspaceLoading ? 'Loading workspaces…' : workspaces.length ? 'Choose workspace' : 'No workspace access'}</option>{workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}</select></div>
         <nav className="nav-list" id="mobile-navigation" aria-label="Main navigation">{navItems.map(({ id, label, icon: Icon }) => <button type="button" key={id} className={`nav-item${activePage === id ? ' active' : ''}`} aria-current={activePage === id ? 'page' : undefined} onClick={() => navigate(id)}><span className="nav-glyph"><Icon size={16} /></span>{label}</button>)}</nav>
+        <button type="button" className="nav-item recess-item" onClick={() => setGameOpen(true)}><span className="nav-glyph"><Gamepad2 size={16} /></span>Need a recess?</button>
         <div className="sidebar-bottom"><div className="security-note"><ShieldCheck size={15} /><span>Authenticated workspace access</span></div><div className="profile"><div className="profile-avatar">{session.user.email?.slice(0, 1).toUpperCase() || 'U'}</div><div className="profile-label"><strong>{session.user.email || 'Signed-in user'}</strong><span>{currentWorkspace?.name || 'Select a workspace'}</span></div><button className="profile-signout" aria-label="Sign out" title="Sign out" onClick={() => void supabase?.auth.signOut()}><LogOut size={14} /></button></div></div>
       </aside>
 
@@ -153,13 +156,14 @@ export default function App() {
         <header className="topbar"><div className="breadcrumbs"><span>{currentWorkspace?.name || 'Workspace'}</span><span className="slash">/</span><strong>{navItems.find((item) => item.id === activePage)?.label}</strong></div><div className="top-actions"><div className={`connection-pill ${health}`} role="status" aria-live="polite"><span className="connection-dot" />{health === 'loading' ? 'Connecting' : health === 'online' ? 'API connected' : 'API unavailable'}</div><button className="mobile-menu" aria-label={menuOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={menuOpen} aria-controls="mobile-navigation" onClick={() => setMenuOpen((open) => !open)}>{menuOpen ? <X size={18} /> : <Menu size={18} />}</button></div></header>
         {workspaceError && <div className="workspace-error" role="alert"><CircleAlert size={15} />{workspaceError}<button onClick={() => void supabase?.auth.signOut()}>Sign out</button></div>}
         {workspaces.length === 0 && !workspaceLoading && !workspaceError ? <div className="cs-workspace content"><div className="cs-empty-state"><div className="cs-empty-emblem"><ShieldCheck size={19} /></div><h2>No active workspace membership</h2><p>This authenticated user is not currently a member of an active CompanyScope workspace. Ask a workspace owner to provision access.</p></div></div> : !workspaceId ? <div className="cs-workspace content"><div className="cs-empty-state"><div className="cs-empty-emblem"><Building2 size={19} /></div><h2>Select a workspace</h2><p>Company profiles, reports and provider usage are isolated by workspace. Choose the workspace you are authorized to access.</p></div></div> : <Suspense fallback={<div className="cs-loading" role="status"><LoaderCircle size={16} className="spin" /> Loading workspace tools…</div>}>
-          {activePage === 'overview' && <><div className="cs-welcome content"><div><span className="cs-kicker"><span className="cs-kicker-dot" /> PRIVATE COMPANY INTELLIGENCE</span><h1>{greeting}<em>.</em></h1><p>Research the companies that matter, with evidence attached to every conclusion.</p></div><div className="cs-system-status"><span><i className={`service-dot ${health === 'online' ? 'online' : health}`} />Backend <b>{health === 'online' ? 'Connected' : health === 'offline' ? 'Unavailable' : 'Checking'}</b></span><span><i className={`service-dot ${database}`} />Database <b>{database === 'connected' ? 'Connected' : database === 'unavailable' ? 'Unavailable' : database === 'not_configured' ? 'Not configured' : database === 'unknown' ? 'Unknown' : 'Checking'}</b></span><small>{checkedAt ? `Checked ${checkedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Checking live health endpoint'}</small>{health === 'offline' && <button onClick={() => { setHealth('loading'); void checkHealth() }}>Retry <ArrowRight size={12} /></button>}</div></div><CompanyWorkspace token={session.access_token} workspaceId={workspaceId} mode="overview" /></>}
-          {activePage === 'companies' && <CompanyWorkspace token={session.access_token} workspaceId={workspaceId} mode="companies" onStartResearch={() => navigate('overview')} />}
+          {activePage === 'overview' && <><div className="cs-welcome content"><div><span className="cs-kicker"><span className="cs-kicker-dot" /> PRIVATE COMPANY INTELLIGENCE</span><h1>{greeting}<em>.</em></h1><p>Research the companies that matter, with evidence attached to every conclusion.</p></div><div className="cs-system-status"><span><i className={`service-dot ${health === 'online' ? 'online' : health}`} />Backend <b>{health === 'online' ? 'Connected' : health === 'offline' ? 'Unavailable' : 'Checking'}</b></span><span><i className={`service-dot ${database}`} />Database <b>{database === 'connected' ? 'Connected' : database === 'unavailable' ? 'Unavailable' : database === 'not_configured' ? 'Not configured' : database === 'unknown' ? 'Unknown' : 'Checking'}</b></span><small>{checkedAt ? `Checked ${checkedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Checking live health endpoint'}</small>{health === 'offline' && <button onClick={() => { setHealth('loading'); void checkHealth() }}>Retry <ArrowRight size={12} /></button>}</div></div><CompanyWorkspace token={session.access_token} workspaceId={workspaceId} mode="overview" onOpenGame={() => setGameOpen(true)} /></>}
+          {activePage === 'companies' && <CompanyWorkspace token={session.access_token} workspaceId={workspaceId} mode="companies" onStartResearch={() => navigate('overview')} onOpenGame={() => setGameOpen(true)} />}
           {activePage === 'usage' && <UsageDashboard token={session.access_token} workspaceId={workspaceId} />}
           {activePage === 'integrations' && <IntegrationCenter session={session} supabaseClient={supabase} selectedWorkspaceId={workspaceId} onWorkspaceChange={setWorkspaceId} />}
         </Suspense>}
       </section>
       <button className="mobile-scrim" aria-label="Close navigation" tabIndex={menuOpen ? 0 : -1} onClick={() => setMenuOpen(false)} />
+      {gameOpen && <SnakeEsqModal onClose={() => setGameOpen(false)} />}
     </main>
   )
 }

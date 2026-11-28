@@ -114,38 +114,10 @@ def _normal_name(value: str) -> str:
     return " ".join(re.findall(r"[\w]+", value.casefold(), flags=re.UNICODE))
 
 
-_LEGAL_NAME_SUFFIXES = (
-    ("public", "limited", "company"),
-    ("limited", "liability", "partnership"),
-    ("community", "interest", "company"),
-    ("limited", "partnership"),
-    ("plc",),
-    ("limited",),
-    ("ltd",),
-    ("llp",),
-    ("cic",),
-    ("lp",),
-)
-
-
-def _legal_name_key(value: str) -> str:
-    """Normalize a UK legal name while ignoring a recognized trailing entity suffix."""
-    tokens = _normal_name(value).split()
-    changed = True
-    while tokens and changed:
-        changed = False
-        for suffix in _LEGAL_NAME_SUFFIXES:
-            if len(tokens) > len(suffix) and tuple(tokens[-len(suffix) :]) == suffix:
-                del tokens[-len(suffix) :]
-                changed = True
-                break
-    return " ".join(tokens)
-
-
 def _match_companies_house_candidate(
     items: list[dict[str, Any]], company_name: str
 ) -> tuple[dict[str, Any] | None, str | None]:
-    """Resolve exact legal names first, then unique suffix-insensitive names."""
+    """Resolve only exact legal names; non-exact intent requires explicit selection."""
     candidates: dict[str, dict[str, Any]] = {}
     for item in items:
         if not isinstance(item, dict):
@@ -160,15 +132,6 @@ def _match_companies_house_candidate(
     if len(exact) == 1:
         return exact[0], None
     if len(exact) > 1:
-        return None, "registry_match_ambiguous"
-
-    requested_key = _legal_name_key(company_name)
-    equivalent = [
-        item for item in candidates.values() if _legal_name_key(str(item["title"])) == requested_key
-    ]
-    if len(equivalent) == 1:
-        return equivalent[0], None
-    if len(equivalent) > 1:
         return None, "registry_match_ambiguous"
     return None, "registry_match_not_found"
 
@@ -334,6 +297,8 @@ async def _json_request(
         event_error_code = (
             f"authentication_failed_{response.status_code}"
             if error_code == "authentication_failed"
+            else f"provider_request_rejected_{response.status_code}"
+            if error_code == "provider_request_rejected"
             else error_code
         )
         event = _event(
@@ -390,7 +355,11 @@ async def _json_request(
 
 
 async def _registry_research(
-    company_name: str, jurisdiction: str, settings: Settings
+    company_name: str,
+    jurisdiction: str,
+    settings: Settings,
+    *,
+    company_number: str | None = None,
 ) -> tuple[dict[str, Any], EvidenceMaterial, list[UsageEvent]]:
     timeout = httpx.Timeout(10.0, connect=4.0)
     events: list[UsageEvent] = []
@@ -402,26 +371,29 @@ async def _registry_research(
                 raise ResearchExecutionError(503, "registry_provider_not_configured")
             key = settings.companies_house_api_key.get_secret_value()
             authorization = "Basic " + base64.b64encode(f"{key}:".encode()).decode("ascii")
-            search, search_event = await _json_request(
-                client,
-                provider="companies_house",
-                operation="company_search",
-                method="GET",
-                url="https://api.company-information.service.gov.uk/search/companies",
-                headers={"Authorization": authorization},
-                params={"q": company_name, "items_per_page": "20"},
-            )
-            events.append(search_event)
-            items = search.get("items", [])
-            candidate, match_error = _match_companies_house_candidate(
-                items if isinstance(items, list) else [], company_name
-            )
-            if candidate is None:
-                code = match_error or "registry_match_not_found"
-                raise ResearchExecutionError(
-                    404 if code == "registry_match_not_found" else 409, code, events
+            if company_number is None:
+                search, search_event = await _json_request(
+                    client,
+                    provider="companies_house",
+                    operation="company_search",
+                    method="GET",
+                    url="https://api.company-information.service.gov.uk/search/companies",
+                    headers={"Authorization": authorization},
+                    params={"q": company_name, "items_per_page": "20"},
                 )
-            company_number = str(candidate.get("company_number", "")).strip()
+                events.append(search_event)
+                items = search.get("items", [])
+                candidate, match_error = _match_companies_house_candidate(
+                    items if isinstance(items, list) else [], company_name
+                )
+                if candidate is None:
+                    code = match_error or "registry_match_not_found"
+                    raise ResearchExecutionError(
+                        404 if code == "registry_match_not_found" else 409, code, events
+                    )
+                company_number = str(candidate.get("company_number", "")).strip()
+            else:
+                company_number = company_number.strip().upper()
             if not re.fullmatch(r"[A-Za-z0-9]{1,16}", company_number):
                 raise ResearchExecutionError(502, "invalid_registry_record", events)
             try:
@@ -434,13 +406,26 @@ async def _registry_research(
                     headers={"Authorization": authorization},
                 )
             except ResearchExecutionError as exc:
+                code = (
+                    "registry_candidate_not_found"
+                    if any(
+                        event.error_code == "provider_request_rejected_404"
+                        for event in exc.usage_events
+                    )
+                    else exc.error_code
+                )
                 raise ResearchExecutionError(
-                    exc.status_code, exc.error_code, [*events, *exc.usage_events]
+                    404 if code == "registry_candidate_not_found" else exc.status_code,
+                    code,
+                    [*events, *exc.usage_events],
                 ) from exc
             events.append(profile_event)
+            returned_number = str(profile.get("company_number") or company_number).strip().upper()
+            if returned_number != company_number.upper():
+                raise ResearchExecutionError(502, "registry_candidate_mismatch", events)
             company = {
                 "name": str(profile.get("company_name") or company_name)[:300],
-                "register_id": company_number,
+                "register_id": returned_number,
                 "jurisdiction": "GB",
                 "legal_form": str(profile.get("type") or "")[:120] or None,
                 "status": str(profile.get("company_status") or "")[:80] or None,
@@ -534,6 +519,115 @@ async def _registry_research(
             ),
             events,
         )
+
+
+def _registered_address_text(address: object) -> str | None:
+    if isinstance(address, str) and address.strip():
+        return address.strip()[:600]
+    if not isinstance(address, dict):
+        return None
+    components = [
+        address.get(key)
+        for key in (
+            "address_line_1",
+            "address_line_2",
+            "locality",
+            "region",
+            "postal_code",
+            "country",
+        )
+    ]
+    value = ", ".join(str(part).strip() for part in components if part)
+    return value[:600] or None
+
+
+async def search_companies_house_candidates(query: str, settings: Settings) -> list[dict[str, Any]]:
+    """Search Companies House without analysis or persistence and return selectable entities."""
+    if settings.companies_house_api_key is None:
+        raise ResearchExecutionError(503, "registry_provider_not_configured")
+    normalized_query = query.strip()
+    if not normalized_query:
+        return []
+
+    authorization = "Basic " + base64.b64encode(
+        f"{settings.companies_house_api_key.get_secret_value()}:".encode()
+    ).decode("ascii")
+    timeout = httpx.Timeout(8.0, connect=3.0)
+    async with httpx.AsyncClient(
+        timeout=timeout, follow_redirects=False, max_redirects=0
+    ) as client:
+        if re.fullmatch(r"(?=.*\d)[A-Za-z0-9]{1,16}", normalized_query):
+            try:
+                profile, _event = await _json_request(
+                    client,
+                    provider="companies_house",
+                    operation="company_profile_lookup",
+                    method="GET",
+                    url=f"https://api.company-information.service.gov.uk/company/{normalized_query.upper()}",
+                    headers={"Authorization": authorization},
+                )
+            except ResearchExecutionError as exc:
+                if any(
+                    event.error_code == "provider_request_rejected_404"
+                    for event in exc.usage_events
+                ):
+                    return []
+                raise
+            number = str(profile.get("company_number") or normalized_query).strip().upper()
+            name = str(profile.get("company_name") or "").strip()
+            if not name or number != normalized_query.upper():
+                return []
+            return [
+                {
+                    "official_name": name[:300],
+                    "registration_number": number,
+                    "jurisdiction": "GB",
+                    "registered_address": _registered_address_text(
+                        profile.get("registered_office_address")
+                    ),
+                    "company_status": str(profile.get("company_status") or "")[:80] or None,
+                    "incorporation_date": profile.get("date_of_creation"),
+                }
+            ]
+
+        result, _event = await _json_request(
+            client,
+            provider="companies_house",
+            operation="company_search",
+            method="GET",
+            url="https://api.company-information.service.gov.uk/search/companies",
+            headers={"Authorization": authorization},
+            params={"q": normalized_query, "items_per_page": "20"},
+        )
+    items = result.get("items", [])
+    candidates: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    if isinstance(items, list):
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            number = str(item.get("company_number") or "").strip().upper()
+            name = str(item.get("title") or "").strip()
+            if not number or not name or number in seen:
+                continue
+            if not re.fullmatch(r"[A-Za-z0-9]{1,16}", number):
+                continue
+            seen.add(number)
+            candidates.append(
+                {
+                    "official_name": name[:300],
+                    "registration_number": number,
+                    "jurisdiction": "GB",
+                    "registered_address": _registered_address_text(
+                        item.get("address_snippet") or item.get("registered_office_address")
+                    ),
+                    "company_status": str(item.get("company_status") or "")[:80] or None,
+                    "incorporation_date": item.get("date_of_creation"),
+                }
+            )
+            if len(candidates) == 10:
+                break
+    return candidates
 
 
 async def _web_research(
@@ -847,6 +941,8 @@ async def execute_corporate_research(
     jurisdiction: str,
     settings: Settings,
     progress_callback: ProgressCallback | None = None,
+    *,
+    company_number: str | None = None,
 ) -> CorporateResearchMaterial:
     """Run registry lookup, public search and structured OpenAI analysis without persistence."""
     required = [settings.tavily_api_key, settings.openai_api_key]
@@ -866,7 +962,7 @@ async def execute_corporate_research(
         if progress_callback:
             progress_callback("stage", {"stage": current_stage, "state": "running"})
         company, registry_source, registry_events = await _registry_research(
-            company_name, jurisdiction, settings
+            company_name, jurisdiction, settings, company_number=company_number
         )
         events.extend(registry_events)
         if progress_callback:

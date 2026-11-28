@@ -21,6 +21,21 @@ export type CompanyProfile = CompanyListItem & {
   changes: { id: string; from_snapshot_id: string; to_snapshot_id: string; change_type: string; summary: string; details: Record<string, unknown>; detected_at: string }[]
 }
 
+export type RegistryCandidate = {
+  official_name: string
+  registration_number: string
+  jurisdiction: 'GB'
+  registered_address: string | null
+  company_status: string | null
+  incorporation_date: string | null
+}
+
+export type RegistrySearchResponse = {
+  query: string
+  candidates: RegistryCandidate[]
+  source: 'Companies House'
+}
+
 export type ResearchResponse = {
   company_id: string
   research_run_id: string
@@ -59,6 +74,12 @@ function explainResearchFailure(message: string): string {
   }
   if (message.includes('registry_match_ambiguous')) {
     return 'Companies House found more than one matching company. Add more of the registered legal name to distinguish the company.'
+  }
+  if (message.includes('registry_candidate_not_found')) {
+    return 'The selected registration number was not found. Search Companies House again and select a current result.'
+  }
+  if (message.includes('registry_candidate_mismatch')) {
+    return 'Companies House returned a different registration number than the selected result. Search again before continuing.'
   }
   if (message.includes('openai_rate_limited_429')) {
     return 'OpenAI is temporarily rate-limited. Wait a moment before retrying the analysis.'
@@ -114,10 +135,28 @@ export function getCompany(token: string, workspaceId: string, companyId: string
   return jsonRequest(`/companies/${encodeURIComponent(companyId)}`, token, workspaceId)
 }
 
+export async function getRegistryCandidates(
+  token: string,
+  workspaceId: string,
+  query: string,
+  signal?: AbortSignal,
+): Promise<RegistrySearchResponse> {
+  const response = await apiFetch(`${apiBaseUrl}/registry/companies?query=${encodeURIComponent(query.trim())}`, {
+    headers: { Accept: 'application/json', Authorization: `Bearer ${token}`, 'X-Workspace-ID': workspaceId },
+    cache: 'no-store',
+    signal,
+  })
+  if (response.status === 401) throw new Error('Your sign-in expired. Sign in again to continue.')
+  if (response.status === 403) throw new Error('You do not have access to search this workspace.')
+  if (response.status === 429) throw new Error('Registry search is rate limited. Wait a moment, then continue typing.')
+  if (!response.ok) throw new Error('Companies House search is temporarily unavailable. Try again shortly.')
+  return (await response.json()) as RegistrySearchResponse
+}
+
 export async function streamResearch(
   token: string,
   workspaceId: string,
-  request: { company_name: string; jurisdiction: 'GB' | 'DE'; confirm_external_request: true },
+  request: { company_name: string; company_number?: string; jurisdiction: 'GB' | 'DE'; confirm_external_request: true },
   onProgress: (progress: ResearchProgress) => void,
 ): Promise<ResearchResponse> {
   const response = await apiFetch(`${apiBaseUrl}/research/stream`, {

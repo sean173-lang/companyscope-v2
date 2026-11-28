@@ -22,7 +22,6 @@ from app.services.corporate_research import (
     _analysis_schema,
     _finish_trace,
     _json_request,
-    _legal_name_key,
     _match_companies_house_candidate,
     _normal_name,
     _openai_error_code,
@@ -119,26 +118,6 @@ def test_registry_name_normalization_preserves_unicode_identity() -> None:
     assert _normal_name("Müller GmbH") != _normal_name("Muller GmbH")
 
 
-def test_legal_name_key_ignores_only_recognized_trailing_company_suffixes() -> None:
-    assert _legal_name_key("Tesco PLC") == _legal_name_key("TESCO")
-    assert _legal_name_key("Example Public Limited Company") == _legal_name_key("Example")
-    assert _legal_name_key("Example Group Holdings") != _legal_name_key("Example Group")
-
-
-def test_companies_house_matching_accepts_unique_suffixless_search_name() -> None:
-    candidate, error = _match_companies_house_candidate(
-        [
-            {"title": "TESCO PLC", "company_number": "00445790"},
-            {"title": "TESCO FOOD STORES LIMITED", "company_number": "00550000"},
-        ],
-        "Tesco",
-    )
-
-    assert error is None
-    assert candidate is not None
-    assert candidate["company_number"] == "00445790"
-
-
 def test_companies_house_matching_prefers_one_exact_registered_name() -> None:
     candidate, error = _match_companies_house_candidate(
         [
@@ -153,23 +132,23 @@ def test_companies_house_matching_prefers_one_exact_registered_name() -> None:
     assert candidate["company_number"] == "01664812"
 
 
-def test_companies_house_matching_reports_ambiguous_suffixless_names() -> None:
+def test_companies_house_matching_reports_ambiguous_exact_legal_names() -> None:
     candidate, error = _match_companies_house_candidate(
         [
             {"title": "KINGFISHER PLC", "company_number": "01664812"},
-            {"title": "KINGFISHER LIMITED PARTNERSHIP", "company_number": "LP014957"},
+            {"title": "KINGFISHER PLC", "company_number": "09999999"},
         ],
-        "Kingfisher",
+        "Kingfisher PLC",
     )
 
     assert candidate is None
     assert error == "registry_match_ambiguous"
 
 
-def test_companies_house_matching_reports_not_found_without_weak_fuzzy_selection() -> None:
+def test_companies_house_matching_never_auto_selects_suffixless_company() -> None:
     candidate, error = _match_companies_house_candidate(
         [{"title": "TESCO PLC", "company_number": "00445790"}],
-        "Tesko",
+        "Tesco",
     )
 
     assert candidate is None
@@ -206,32 +185,28 @@ def test_companies_house_auth_header_is_sent_on_search_and_profile(monkeypatch) 
     assert calls[0][2] == {"q": "Tesco PLC", "items_per_page": "20"}
 
 
-def test_companies_house_research_resolves_suffixless_name(monkeypatch) -> None:
-    async def fake_json_request(_client, *, operation, params=None, **_kwargs):
-        event = UsageEvent("companies_house", operation, True, 1)
-        if operation == "company_search":
-            assert params == {"q": "Vodafone", "items_per_page": "20"}
-            return {
-                "items": [
-                    {"title": "VODAFONE LIMITED", "company_number": "01471587"},
-                    {"title": "VODAFONE AUTOMOTIVE UK LIMITED", "company_number": "03751493"},
-                ]
-            }, event
+def test_companies_house_research_uses_explicit_registration_number(monkeypatch) -> None:
+    async def fake_json_request(_client, *, operation, url, **_kwargs):
+        assert operation == "company_profile"
+        assert url.endswith("/company/01471587")
         return {
             "company_name": "VODAFONE LIMITED",
+            "company_number": "01471587",
             "company_status": "active",
             "type": "ltd",
             "date_of_creation": "1979-01-01",
-        }, event
+        }, UsageEvent("companies_house", operation, True, 1)
 
     monkeypatch.setattr("app.services.corporate_research._json_request", fake_json_request)
     settings = Settings(_env_file=None, companies_house_api_key=SecretStr("synthetic-key"))
 
-    company, _source, events = asyncio.run(_registry_research("Vodafone", "GB", settings))
+    company, _source, events = asyncio.run(
+        _registry_research("VODAFONE LIMITED", "GB", settings, company_number="01471587")
+    )
 
     assert company["name"] == "VODAFONE LIMITED"
     assert company["register_id"] == "01471587"
-    assert [event.operation for event in events] == ["company_search", "company_profile"]
+    assert [event.operation for event in events] == ["company_profile"]
 
 
 def test_companies_house_research_stops_on_ambiguous_name(monkeypatch) -> None:
@@ -239,7 +214,7 @@ def test_companies_house_research_stops_on_ambiguous_name(monkeypatch) -> None:
         return {
             "items": [
                 {"title": "KINGFISHER PLC", "company_number": "01664812"},
-                {"title": "KINGFISHER LIMITED PARTNERSHIP", "company_number": "LP014957"},
+                {"title": "KINGFISHER PLC", "company_number": "09999999"},
             ]
         }, UsageEvent("companies_house", operation, True, 1)
 
@@ -247,7 +222,7 @@ def test_companies_house_research_stops_on_ambiguous_name(monkeypatch) -> None:
     settings = Settings(_env_file=None, companies_house_api_key=SecretStr("synthetic-key"))
 
     with pytest.raises(ResearchExecutionError) as captured:
-        asyncio.run(_registry_research("Kingfisher", "GB", settings))
+        asyncio.run(_registry_research("Kingfisher PLC", "GB", settings))
 
     assert captured.value.status_code == 409
     assert captured.value.error_code == "registry_match_ambiguous"

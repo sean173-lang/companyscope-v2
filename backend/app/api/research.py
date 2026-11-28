@@ -411,6 +411,7 @@ async def run_corporate_research(
             request.jurisdiction,
             settings,
             progress_callback=progress_callback,
+            company_number=request.company_number,
         )
     except ResearchExecutionError as exc:
         try:
@@ -529,6 +530,11 @@ async def run_corporate_research_endpoint(
     context: WorkspaceContext = Depends(get_workspace_context),
     settings: Settings = Depends(get_settings),
 ) -> CorporateResearchResponse:
+    if request.jurisdiction == "GB" and request.company_number is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Select a specific Companies House candidate before starting UK research.",
+        )
     return await run_corporate_research(request, context, settings)
 
 
@@ -543,6 +549,11 @@ async def stream_corporate_research(
         raise HTTPException(
             status_code=400,
             detail="Explicit confirmation is required before external provider requests.",
+        )
+    if request.jurisdiction == "GB" and request.company_number is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Select a specific Companies House candidate before starting UK research.",
         )
 
     async def event_stream():

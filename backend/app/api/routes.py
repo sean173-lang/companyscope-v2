@@ -4,12 +4,14 @@ from fastapi import APIRouter
 
 from app.api.companies import companies_router
 from app.api.integrations import integrations_router
+from app.api.registry import registry_router
 from app.api.research import research_router
 from app.db.health import get_database_status
 
 api_router = APIRouter()
 api_router.include_router(integrations_router)
 api_router.include_router(research_router)
+api_router.include_router(registry_router)
 api_router.include_router(companies_router)
 
 

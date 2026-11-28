@@ -13,6 +13,7 @@ def test_research_stream_emits_real_progress_callback_and_final_result(monkeypat
 
     async def fake_research(request, _context, _settings, progress_callback=None):
         assert request.company_name == "Synthetic Example Ltd"
+        assert request.company_number == "00000001"
         progress_callback("stage", {"stage": "registry", "state": "completed", "result_count": 1})
         return CorporateResearchResponse(
             company_id=uuid.uuid4(),
@@ -36,6 +37,7 @@ def test_research_stream_emits_real_progress_callback_and_final_result(monkeypat
                 "/api/v1/research/stream",
                 json={
                     "company_name": "Synthetic Example Ltd",
+                    "company_number": "00000001",
                     "jurisdiction": "GB",
                     "confirm_external_request": True,
                 },
@@ -69,3 +71,53 @@ def test_research_stream_requires_explicit_external_request_confirmation() -> No
         app.dependency_overrides.pop(get_workspace_context, None)
         app.dependency_overrides.pop(get_settings, None)
     assert response.status_code == 400
+
+
+def test_direct_uk_research_requires_selected_candidate_before_provider_calls(monkeypatch) -> None:
+    context = WorkspaceContext(uuid.uuid4(), uuid.uuid4(), session=object())
+    app.dependency_overrides[get_workspace_context] = lambda: context
+    app.dependency_overrides[get_settings] = lambda: Settings(_env_file=None)
+    monkeypatch.setattr(
+        "app.api.research.run_corporate_research",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("must not start research")),
+    )
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/v1/research",
+                json={
+                    "company_name": "Vodafone",
+                    "jurisdiction": "GB",
+                    "confirm_external_request": True,
+                },
+            )
+    finally:
+        app.dependency_overrides.pop(get_workspace_context, None)
+        app.dependency_overrides.pop(get_settings, None)
+    assert response.status_code == 422
+    assert "Select a specific Companies House candidate" in response.json()["error"]["message"]
+
+
+def test_research_stream_requires_selected_uk_candidate_before_research(monkeypatch) -> None:
+    context = WorkspaceContext(uuid.uuid4(), uuid.uuid4(), session=object())
+    app.dependency_overrides[get_workspace_context] = lambda: context
+    app.dependency_overrides[get_settings] = lambda: Settings(_env_file=None)
+    monkeypatch.setattr(
+        "app.api.research.run_corporate_research",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("must not start research")),
+    )
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/v1/research/stream",
+                json={
+                    "company_name": "Vodafone",
+                    "jurisdiction": "GB",
+                    "confirm_external_request": True,
+                },
+            )
+    finally:
+        app.dependency_overrides.pop(get_workspace_context, None)
+        app.dependency_overrides.pop(get_settings, None)
+    assert response.status_code == 422
+    assert "Select a specific Companies House candidate" in response.json()["error"]["message"]

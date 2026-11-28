@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from decimal import Decimal
 from typing import Literal
@@ -16,6 +17,7 @@ class CorporateResearchRequest(StrictModel):
     company_name: str = Field(min_length=2, max_length=200)
     jurisdiction: Literal["GB", "DE"]
     confirm_external_request: StrictBool
+    company_number: str | None = Field(default=None, min_length=1, max_length=16)
 
     @field_validator("company_name")
     @classmethod
@@ -32,6 +34,16 @@ class CorporateResearchRequest(StrictModel):
             aliases = {"UK": "GB", "GBR": "GB", "DEU": "DE"}
             value = aliases.get(value.upper().strip(), value.upper().strip())
         return value
+
+    @field_validator("company_number")
+    @classmethod
+    def company_number_has_safe_characters(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip().upper()
+        if not re.fullmatch(r"[A-Z0-9]{1,16}", normalized):
+            raise ValueError("Company registration number has an invalid format")
+        return normalized
 
 
 class ResearchExecutionGrantRequest(CorporateResearchRequest):

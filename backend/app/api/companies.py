@@ -31,6 +31,15 @@ from app.schemas.companies import (
 companies_router = APIRouter(prefix="/companies", tags=["companies"])
 
 
+def _source_availability_status(source: Source) -> str:
+    """Report retrieval provenance without probing the saved publisher URL."""
+    if not source.canonical_url:
+        return "unavailable"
+    if source.source_type == "official_registry":
+        return "accessible_at_retrieval"
+    return "unchecked"
+
+
 @companies_router.get("", response_model=list[CompanyListItem])
 def list_companies(
     q: str | None = Query(default=None, min_length=1, max_length=200),
@@ -183,6 +192,15 @@ def get_company(
         )
     )
     latest = snapshots[0] if snapshots else None
+    source_items = []
+    for item in sources:
+        source_item = SourceItem.model_validate(item)
+        # Companies House/OpenRegister returned this official record successfully at
+        # retrieval time. The human-facing link itself is not checked here.
+        availability = _source_availability_status(item)
+        source_items.append(
+            source_item.model_copy(update={"availability_status": availability})
+        )
     return CompanyProfile(
         id=company.id,
         name=company.name,
@@ -197,7 +215,7 @@ def get_company(
         registered_address=company.registered_address,
         snapshots=[SnapshotItem.model_validate(item) for item in snapshots],
         research_runs=[ResearchRunItem.model_validate(item) for item in runs],
-        sources=[SourceItem.model_validate(item) for item in sources],
+        sources=source_items,
         findings=[
             FindingItem(
                 id=item.id,

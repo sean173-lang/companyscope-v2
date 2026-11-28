@@ -21,12 +21,15 @@ from app.services.corporate_research import (
     UsageEvent,
     _analysis_schema,
     _finish_trace,
+    _is_error_page_excerpt,
     _json_request,
     _match_companies_house_candidate,
     _normal_name,
     _openai_error_code,
     _registry_research,
     _safe_url,
+    _source_matches_company_identity,
+    _web_research,
     classify_model_findings,
     execute_corporate_research,
 )
@@ -106,12 +109,121 @@ def test_inference_is_explicit_and_does_not_claim_source_support() -> None:
     assert actual[0]["source_indexes"] == []
 
 
-def test_source_urls_drop_query_and_reject_embedded_credentials() -> None:
-    assert _safe_url("https://news.example/story?token=secret#section") == (
-        "https://news.example/story"
+def test_source_urls_preserve_safe_query_and_reject_embedded_credentials() -> None:
+    assert _safe_url("https://news.example/story?company=01234567#section") == (
+        "https://news.example/story?company=01234567#section"
     )
+    assert _safe_url("https://news.example/story?token=secret&company=01234567") == (
+        "https://news.example/story?company=01234567"
+    )
+    assert _safe_url("https://news.example/story#access_token=secret") == "https://news.example/story"
     assert _safe_url("https://user:password@news.example/story") is None
     assert _safe_url("javascript:alert(1)") is None
+
+
+def test_third_party_source_requires_exact_company_identity() -> None:
+    company = {"name": "Tesco Atrato Depot Propco Limited", "register_id": "12345678"}
+
+    assert _source_matches_company_identity(
+        "Tesco Atrato Depot Propco Limited - acquisition",
+        "Synthetic acquisition report.",
+        company,
+    )
+    assert _source_matches_company_identity(
+        "Company details", "Company number: 12345678", company
+    )
+    assert not _source_matches_company_identity(
+        "Tesco Atrato Depot Propco Limited", "Company number: 87654321", company
+    )
+    assert not _source_matches_company_identity(
+        "Tesco Atrato Depot Limited", "Synthetic acquisition report.", company
+    )
+
+
+@pytest.mark.parametrize(
+    ("title", "excerpt"),
+    [
+        ("Company not found", "We could not find this company."),
+        ("Synthetic listing", "This page is currently unavailable."),
+        ("Page not found - 404", "The requested page does not exist."),
+    ],
+)
+def test_explicit_error_page_excerpts_are_rejected(title: str, excerpt: str) -> None:
+    assert _is_error_page_excerpt(title, excerpt)
+
+
+def test_error_page_and_wrong_entity_search_results_are_not_selected(monkeypatch) -> None:
+    async def fake_json_request(_client, **_kwargs):
+        return {
+            "results": [
+                {
+                    "url": "https://bad.example/company",
+                    "title": "Company not found",
+                    "content": "Company not found.",
+                },
+                {
+                    "url": "https://other.example/company",
+                    "title": "Tesco Atrato Holdings Limited",
+                    "content": "Company number: 87654321",
+                },
+                {
+                    "url": "https://valid.example/report",
+                    "title": "Tesco Atrato Depot Propco Limited",
+                    "content": "Company number: 12345678. Synthetic report content.",
+                },
+            ]
+        }, UsageEvent("tavily", "public_web_search", True, 1)
+
+    monkeypatch.setattr("app.services.corporate_research._json_request", fake_json_request)
+    settings = Settings(_env_file=None, tavily_api_key=SecretStr("synthetic-key"))
+    sources, _event = asyncio.run(
+        _web_research(
+            {"name": "Tesco Atrato Depot Propco Limited", "register_id": "12345678"},
+            settings,
+        )
+    )
+
+    assert [source.canonical_url for source in sources] == ["https://valid.example/report"]
+
+
+def test_official_registry_values_override_model_generated_core_facts() -> None:
+    company = {
+        "name": "Synthetic Example Limited",
+        "register_id": "01234567",
+        "legal_form": "ltd",
+        "status": "active",
+        "incorporation_date": "2001-02-03",
+    }
+    official = _source(
+        "https://find-and-update.company-information.service.gov.uk/company/01234567",
+        json.dumps(company, ensure_ascii=False, sort_keys=True),
+    )
+    official = EvidenceMaterial(
+        canonical_url=official.canonical_url,
+        title=official.title,
+        publisher="Companies House",
+        source_type="official_registry",
+        excerpt=official.excerpt,
+    )
+    third_party = _source("https://aggregator.example/synthetic", "Company status: dissolved.")
+    analysis_claim = ModelFinding(
+        claim="The company is dissolved.",
+        category="status",
+        verification_state="supported",
+        confidence=0.99,
+        evidence=[{"source_index": 1, "quote": "Company status: dissolved."}],
+    )
+
+    findings = classify_model_findings(
+        [analysis_claim],
+        [official, third_party],
+        company=company,
+    )
+
+    assert all(item["source_indexes"] == [0] for item in findings)
+    assert not any("dissolved" in item["claim"] for item in findings)
+    assert any("registration number is 01234567" in item["claim"] for item in findings)
+    assert any("status as active" in item["claim"] for item in findings)
 
 
 def test_registry_name_normalization_preserves_unicode_identity() -> None:
@@ -200,13 +312,156 @@ def test_companies_house_research_uses_explicit_registration_number(monkeypatch)
     monkeypatch.setattr("app.services.corporate_research._json_request", fake_json_request)
     settings = Settings(_env_file=None, companies_house_api_key=SecretStr("synthetic-key"))
 
-    company, _source, events = asyncio.run(
+    company, _source, events, registry_profile = asyncio.run(
         _registry_research("VODAFONE LIMITED", "GB", settings, company_number="01471587")
     )
 
     assert company["name"] == "VODAFONE LIMITED"
     assert company["register_id"] == "01471587"
     assert [event.operation for event in events] == ["company_profile"]
+    assert registry_profile["source"]["provider"] == "Companies House"
+    assert registry_profile["data"]["sic_codes"] == []
+
+
+def test_companies_house_profile_mapping_captures_available_fields_without_extra_calls(
+    monkeypatch,
+) -> None:
+    calls = []
+
+    async def fake_json_request(_client, *, operation, url, **_kwargs):
+        calls.append((operation, url))
+        return {
+            "company_name": "SYNTHETIC EXAMPLE LIMITED",
+            "company_number": "01234567",
+            "company_status": "active",
+            "type": "ltd",
+            "date_of_creation": "2001-02-03",
+            "registered_office_address": {
+                "address_line_1": "10 Synthetic Road",
+                "locality": "Bristol",
+                "postal_code": "BS1 1AA",
+                "country": "United Kingdom",
+            },
+            "sic_codes": ["62020", 42, None, "63110"],
+            "previous_company_names": [
+                {"name": "OLD SYNTHETIC NAME LIMITED", "effective_from": "1999-01-01", "ceased_on": "2001-02-02"},
+                {"unexpected": "ignored"},
+            ],
+            "accounts": {
+                "accounting_reference_date": {"day": 31, "month": 12},
+                "last_accounts": {"made_up_to": "2024-12-31", "type": "full"},
+                "next_due": "2026-09-30",
+                "next_made_up_to": "2025-12-31",
+                "overdue": True,
+            },
+            "confirmation_statement": {
+                "last_made_up_to": "2025-01-01",
+                "next_due": "2026-01-15",
+                "next_made_up_to": "2026-01-01",
+                "overdue": False,
+            },
+            "links": {
+                "self": "/company/01234567",
+                "filing_history": "/company/01234567/filing-history",
+                "officers": "https://api.company-information.service.gov.uk/company/01234567/officers",
+                "unsafe": "https://attacker.example/collect",
+                "bad_shape": {"url": "unexpected"},
+            },
+        }, UsageEvent("companies_house", operation, True, 1)
+
+    monkeypatch.setattr("app.services.corporate_research._json_request", fake_json_request)
+    settings = Settings(_env_file=None, companies_house_api_key=SecretStr("synthetic-key"))
+    company, registry_source, events, registry_profile = asyncio.run(
+        _registry_research("SYNTHETIC EXAMPLE LIMITED", "GB", settings, company_number="01234567")
+    )
+
+    assert calls == [
+        ("company_profile", "https://api.company-information.service.gov.uk/company/01234567")
+    ]
+    assert len(events) == 1
+    assert company["name"] == "SYNTHETIC EXAMPLE LIMITED"
+    assert registry_source.canonical_url.endswith("/company/01234567")
+    assert registry_profile["data"] == {
+        "company_status": "active",
+        "legal_form": "ltd",
+        "incorporation_date": "2001-02-03",
+        "registered_office_address": {
+            "address_line_1": "10 Synthetic Road",
+            "locality": "Bristol",
+            "postal_code": "BS1 1AA",
+            "country": "United Kingdom",
+        },
+        "sic_codes": ["62020", "63110"],
+        "previous_company_names": [
+            {
+                "name": "OLD SYNTHETIC NAME LIMITED",
+                "effective_from": "1999-01-01",
+                "ceased_on": "2001-02-02",
+            }
+        ],
+        "accounts": {
+            "accounting_reference_date": {"day": 31, "month": 12},
+            "last_accounts": {
+                "made_up_to": "2024-12-31",
+                "period_start_on": None,
+                "period_end_on": None,
+                "type": "full",
+            },
+            "next_due": "2026-09-30",
+            "next_made_up_to": "2025-12-31",
+            "overdue": True,
+        },
+        "confirmation_statement": {
+            "last_made_up_to": "2025-01-01",
+            "next_due": "2026-01-15",
+            "next_made_up_to": "2026-01-01",
+            "overdue": False,
+        },
+        "links": {
+            "self": "/company/01234567",
+            "filing_history": "/company/01234567/filing-history",
+            "officers": "https://api.company-information.service.gov.uk/company/01234567/officers",
+        },
+    }
+    assert registry_profile["source"]["provider"] == "Companies House"
+    assert registry_profile["source"]["canonical_url"] == registry_source.canonical_url
+    assert datetime.fromisoformat(registry_profile["source"]["retrieved_at"]) is not None
+
+
+def test_companies_house_profile_mapping_handles_missing_null_and_malformed_fields(monkeypatch) -> None:
+    async def fake_json_request(_client, *, operation, **_kwargs):
+        assert operation == "company_profile"
+        return {
+            "company_number": "01234567",
+            "company_name": None,
+            "company_status": ["unexpected"],
+            "type": None,
+            "date_of_creation": "not-a-date",
+            "registered_office_address": ["malformed"],
+            "sic_codes": "not-a-list",
+            "previous_company_names": {"unexpected": True},
+            "accounts": "malformed",
+            "confirmation_statement": None,
+            "links": ["malformed"],
+        }, UsageEvent("companies_house", operation, True, 1)
+
+    monkeypatch.setattr("app.services.corporate_research._json_request", fake_json_request)
+    settings = Settings(_env_file=None, companies_house_api_key=SecretStr("synthetic-key"))
+    company, _source, events, registry_profile = asyncio.run(
+        _registry_research("SYNTHETIC EXAMPLE LIMITED", "GB", settings, company_number="01234567")
+    )
+
+    assert company["name"] == "SYNTHETIC EXAMPLE LIMITED"
+    assert len(events) == 1
+    assert registry_profile["data"]["company_status"] is None
+    assert registry_profile["data"]["legal_form"] is None
+    assert registry_profile["data"]["incorporation_date"] is None
+    assert registry_profile["data"]["registered_office_address"] is None
+    assert registry_profile["data"]["sic_codes"] == []
+    assert registry_profile["data"]["previous_company_names"] == []
+    assert registry_profile["data"]["accounts"] is None
+    assert registry_profile["data"]["confirmation_statement"] is None
+    assert registry_profile["data"]["links"] == {}
 
 
 def test_companies_house_research_stops_on_ambiguous_name(monkeypatch) -> None:
@@ -441,6 +696,7 @@ def test_corporate_research_emits_stage_events_only_as_stages_run(monkeypatch) -
             {"name": "Synthetic Example Ltd", "jurisdiction": "GB", "register_id": "TEST-1"},
             _source("https://registry.example/record", "Synthetic registry record."),
             [UsageEvent("companies_house", "company_search", True, 1)],
+            None,
         )
 
     async def fake_web(*_args, **_kwargs):

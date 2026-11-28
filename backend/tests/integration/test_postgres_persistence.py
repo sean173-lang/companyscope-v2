@@ -39,9 +39,7 @@ def test_company_persists_across_sessions(admin_engine, records) -> None:
     workspace_id, company_id = records
     with Session(admin_engine) as session:
         company = session.scalar(
-            select(Company).where(
-                Company.id == company_id, Company.workspace_id == workspace_id
-            )
+            select(Company).where(Company.id == company_id, Company.workspace_id == workspace_id)
         )
     assert company is not None
     assert company.name == "SYNTHETIC TEST COMPANY — NO REAL ENTITY"
@@ -78,6 +76,106 @@ def test_snapshots_are_versioned_and_changes_are_recorded(admin_engine, records)
     assert second_version == 2
     assert len(changes) == 1
     assert changes[0].summary == "status updated"
+
+
+def test_multiple_changes_for_one_snapshot_pair_preserve_details_in_one_event(
+    admin_engine, records
+) -> None:
+    workspace_id, company_id = records
+    service = SnapshotService()
+    with Session(admin_engine) as session:
+        first = service.save(
+            session,
+            workspace_id,
+            company_id,
+            SnapshotCreate(
+                data={
+                    "snapshot_schema_version": 2,
+                    "status": "active",
+                    "registry_profile": {
+                        "data": {
+                            "sic_codes": ["62020"],
+                            "registered_office_address": {"locality": "Exampletown"},
+                        }
+                    },
+                }
+            ),
+        )
+        previous_id = first.id
+    with Session(admin_engine) as session:
+        second = service.save(
+            session,
+            workspace_id,
+            company_id,
+            SnapshotCreate(
+                data={
+                    "snapshot_schema_version": 2,
+                    "status": "dissolved",
+                    "registry_profile": {
+                        "data": {
+                            "sic_codes": ["63110"],
+                            "registered_office_address": {"locality": "Sampletown"},
+                        }
+                    },
+                }
+            ),
+        )
+        changes = list(
+            session.scalars(
+                select(CorporateChange).where(
+                    CorporateChange.workspace_id == workspace_id,
+                    CorporateChange.company_id == company_id,
+                    CorporateChange.from_snapshot_id == previous_id,
+                    CorporateChange.to_snapshot_id == second.id,
+                )
+            )
+        )
+
+    assert len(changes) == 1
+    assert changes[0].summary == "3 profile fields changed"
+    assert changes[0].details["difference_count"] == 3
+
+
+def test_repeated_identical_company_facts_do_not_insert_change_event(admin_engine, records) -> None:
+    workspace_id, company_id = records
+    service = SnapshotService()
+    first_data = {
+        "snapshot_schema_version": 2,
+        "status": "active",
+        "source_urls": ["https://source.example/first"],
+        "registry_profile": {
+            "data": {"sic_codes": ["62020"]},
+            "source": {
+                "provider": "Companies House",
+                "retrieved_at": "2026-11-27T12:00:00+00:00",
+            },
+        },
+    }
+    second_data = {
+        **first_data,
+        "source_urls": ["https://source.example/second"],
+        "registry_profile": {
+            "data": {"sic_codes": ["62020"]},
+            "source": {
+                "provider": "Companies House",
+                "retrieved_at": "2026-11-28T12:00:00+00:00",
+            },
+        },
+    }
+    with Session(admin_engine) as session:
+        service.save(session, workspace_id, company_id, SnapshotCreate(data=first_data))
+    with Session(admin_engine) as session:
+        service.save(session, workspace_id, company_id, SnapshotCreate(data=second_data))
+        changes = list(
+            session.scalars(
+                select(CorporateChange).where(
+                    CorporateChange.workspace_id == workspace_id,
+                    CorporateChange.company_id == company_id,
+                )
+            )
+        )
+
+    assert changes == []
 
 
 def test_research_evidence_report_and_usage_persist(admin_engine, records) -> None:

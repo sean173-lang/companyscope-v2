@@ -9,7 +9,7 @@ import secrets
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
@@ -23,7 +23,6 @@ from app.models import (
     ApiUsage,
     Company,
     CompanySnapshot,
-    CorporateChange,
     Finding,
     Report,
     ResearchRun,
@@ -53,7 +52,11 @@ from app.services.corporate_research import (
     UsageEvent,
     execute_corporate_research,
 )
-from app.services.snapshots import compare_snapshots, snapshot_fingerprint
+from app.services.snapshots import (
+    build_corporate_change_record,
+    compare_snapshots,
+    snapshot_fingerprint,
+)
 
 research_router = APIRouter(prefix="/research", tags=["corporate research"])
 research_repository = ResearchRepository()
@@ -188,6 +191,7 @@ async def execute_authorized_research(
         ),
         context,
         settings,
+        execution_path="n8n",
     )
 
 
@@ -236,7 +240,7 @@ def _restore_workspace_context(context: WorkspaceContext) -> bool:
     return member_id is not None
 
 
-def _company_payload(company: dict) -> dict:
+def _company_payload(company: dict, registry_profile: dict[str, Any] | None = None) -> dict:
     raw_date = company.get("incorporation_date")
     try:
         incorporation_date = date.fromisoformat(raw_date) if isinstance(raw_date, str) else raw_date
@@ -249,14 +253,22 @@ def _company_payload(company: dict) -> dict:
         "legal_form": company.get("legal_form"),
         "status": company.get("status"),
         "incorporation_date": incorporation_date,
+        "registered_address": (
+            registry_profile.get("data", {}).get("registered_office_address")
+            if isinstance(registry_profile, dict) and isinstance(registry_profile.get("data"), dict)
+            else None
+        ),
     }
 
 
 def _persist_research(
-    context: WorkspaceContext, material: CorporateResearchMaterial
+    context: WorkspaceContext,
+    material: CorporateResearchMaterial,
+    *,
+    execution_path: Literal["application", "n8n"] = "application",
 ) -> tuple[Company, ResearchRun, CompanySnapshot, Report, list[Source], list[Finding]]:
     session = context.session
-    data = _company_payload(material.company)
+    data = _company_payload(material.company, material.registry_profile)
     company = session.scalar(
         select(Company).where(
             Company.workspace_id == context.workspace_id,
@@ -279,7 +291,7 @@ def _persist_research(
         workspace_id=context.workspace_id,
         company_id=company.id,
         status="succeeded",
-        trigger="n8n",
+        trigger=execution_path,
         started_at=material.started_at,
         finished_at=material.finished_at,
     )
@@ -334,6 +346,7 @@ def _persist_research(
         findings.append(finding)
 
     snapshot_data = {
+        "snapshot_schema_version": 2,
         "jurisdiction": data["jurisdiction"],
         "register_id": data["register_id"],
         "name": data["name"],
@@ -343,6 +356,7 @@ def _persist_research(
             data["incorporation_date"].isoformat() if data["incorporation_date"] else None
         ),
         "source_urls": [source.canonical_url for source in material.sources],
+        "registry_profile": material.registry_profile,
     }
     snapshot_repository.lock_company(session, context.workspace_id, company.id)
     previous = snapshot_repository.latest(context.session, context.workspace_id, company.id)
@@ -356,18 +370,15 @@ def _persist_research(
         research_run_id=run.id,
     )
     if previous is not None:
-        for difference in compare_snapshots(previous.data, snapshot_data):
-            context.session.add(
-                CorporateChange(
-                    workspace_id=context.workspace_id,
-                    company_id=company.id,
-                    from_snapshot_id=previous.id,
-                    to_snapshot_id=snapshot.id,
-                    change_type=difference.change_type,
-                    summary=f"{difference.field_path} {difference.change_type}",
-                    details=difference.model_dump(mode="json"),
-                )
-            )
+        change_record = build_corporate_change_record(
+            workspace_id=context.workspace_id,
+            company_id=company.id,
+            from_snapshot_id=previous.id,
+            to_snapshot_id=snapshot.id,
+            differences=compare_snapshots(previous.data, snapshot_data),
+        )
+        if change_record is not None:
+            context.session.add(change_record)
 
     report_body = (
         f"Preliminary AI-generated summary\n\n{material.summary}\n\n"
@@ -397,6 +408,8 @@ async def run_corporate_research(
     context: WorkspaceContext,
     settings: Settings,
     progress_callback: ProgressCallback | None = None,
+    *,
+    execution_path: Literal["application", "n8n"] = "application",
 ) -> CorporateResearchResponse:
     if request.confirm_external_request is not True:
         raise HTTPException(
@@ -452,7 +465,9 @@ async def run_corporate_research(
     try:
         if progress_callback:
             progress_callback("stage", {"stage": "persistence", "state": "running"})
-        company, run, snapshot, report, source_rows, findings = _persist_research(context, material)
+        company, run, snapshot, report, source_rows, findings = _persist_research(
+            context, material, execution_path=execution_path
+        )
         context.session.commit()
     except Exception as exc:
         context.session.rollback()

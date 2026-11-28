@@ -1,7 +1,12 @@
+import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from app.services.snapshots import compare_snapshots, snapshot_fingerprint
+from app.services.snapshots import (
+    build_corporate_change_record,
+    compare_snapshots,
+    snapshot_fingerprint,
+)
 
 
 def test_snapshot_fingerprint_is_independent_of_mapping_key_order() -> None:
@@ -30,4 +35,138 @@ def test_snapshot_fingerprint_normalizes_utc_datetime() -> None:
 
     assert snapshot_fingerprint({"at": instant}) == snapshot_fingerprint(
         {"at": instant.isoformat()}
+    )
+
+
+def test_identical_snapshots_do_not_generate_change_differences() -> None:
+    snapshot = {
+        "snapshot_schema_version": 2,
+        "jurisdiction": "GB",
+        "register_id": "01234567",
+        "status": "active",
+        "registry_profile": {"data": {"sic_codes": ["62020"]}},
+    }
+
+    assert compare_snapshots(snapshot, snapshot) == []
+
+
+def test_legacy_snapshot_does_not_report_new_registry_profile_as_company_change() -> None:
+    legacy = {
+        "jurisdiction": "GB",
+        "register_id": "01234567",
+        "name": "Synthetic Example Limited",
+        "status": "active",
+        "source_urls": ["https://registry.example/SYN-001"],
+    }
+    enriched = {
+        **legacy,
+        "snapshot_schema_version": 2,
+        "registry_profile": {
+            "data": {
+                "sic_codes": ["62020"],
+                "accounts": {"overdue": False},
+            },
+            "source": {"provider": "Companies House"},
+        },
+    }
+
+    assert compare_snapshots(legacy, enriched) == []
+
+
+def test_registry_profile_changes_are_compared_after_both_snapshots_are_enriched() -> None:
+    previous = {
+        "snapshot_schema_version": 2,
+        "name": "Synthetic Example Limited",
+        "registry_profile": {"data": {"sic_codes": ["62020"]}},
+    }
+    current = {
+        "snapshot_schema_version": 2,
+        "name": "Synthetic Example Limited",
+        "registry_profile": {"data": {"sic_codes": ["63110"]}},
+    }
+
+    changes = compare_snapshots(previous, current)
+
+    assert [(change.field_path, change.change_type) for change in changes] == [
+        ("registry_profile.data.sic_codes", "updated")
+    ]
+
+
+def test_retrieval_provenance_and_source_discovery_are_not_company_changes() -> None:
+    previous = {
+        "snapshot_schema_version": 2,
+        "name": "Synthetic Example Limited",
+        "source_urls": ["https://source.example/previous"],
+        "registry_profile": {
+            "data": {"sic_codes": ["62020"]},
+            "source": {
+                "provider": "Companies House",
+                "canonical_url": "https://registry.example/01234567",
+                "retrieved_at": "2026-11-27T12:00:00+00:00",
+            },
+        },
+    }
+    current = {
+        "snapshot_schema_version": 2,
+        "name": "Synthetic Example Limited",
+        "source_urls": ["https://source.example/current"],
+        "registry_profile": {
+            "data": {"sic_codes": ["62020"]},
+            "source": {
+                "provider": "Companies House",
+                "canonical_url": "https://registry.example/01234567",
+                "retrieved_at": "2026-11-28T12:00:00+00:00",
+            },
+        },
+    }
+
+    assert compare_snapshots(previous, current) == []
+
+
+def test_multiple_snapshot_differences_aggregate_under_one_unique_pair_event() -> None:
+    previous = {
+        "snapshot_schema_version": 2,
+        "status": "active",
+        "registry_profile": {
+            "data": {
+                "sic_codes": ["62020"],
+                "registered_office_address": {"locality": "Oldtown"},
+            }
+        },
+    }
+    current = {
+        "snapshot_schema_version": 2,
+        "status": "dissolved",
+        "registry_profile": {
+            "data": {
+                "sic_codes": ["63110"],
+                "registered_office_address": {"locality": "Newtown"},
+            }
+        },
+    }
+    differences = compare_snapshots(previous, current)
+
+    record = build_corporate_change_record(
+        workspace_id=uuid.uuid4(),
+        company_id=uuid.uuid4(),
+        from_snapshot_id=uuid.uuid4(),
+        to_snapshot_id=uuid.uuid4(),
+        differences=differences,
+    )
+
+    assert len(differences) == 3
+    assert record is not None
+    assert record.change_type == "updated"
+    assert record.summary == "3 profile fields changed"
+    assert record.details["difference_count"] == 3
+    assert len(record.details["differences"]) == 3
+    assert (
+        build_corporate_change_record(
+            workspace_id=record.workspace_id,
+            company_id=record.company_id,
+            from_snapshot_id=record.from_snapshot_id,
+            to_snapshot_id=record.to_snapshot_id,
+            differences=[],
+        )
+        is None
     )

@@ -54,6 +54,8 @@ class SourceItem(CompanyProfileItem):
     source_type: str
     retrieved_at: datetime
     published_at: datetime | None
+    content_sha256: str | None = None
+    availability_status: Literal["accessible_at_retrieval", "unavailable", "unchecked"] = "unchecked"
 
 
 class FindingEvidenceItem(BaseModel):

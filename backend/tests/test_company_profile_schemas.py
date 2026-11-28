@@ -70,6 +70,9 @@ def test_company_profile_items_validate_sqlalchemy_style_attributes() -> None:
     for schema, fields in cases:
         parsed = schema.model_validate(SimpleNamespace(**fields))
         assert parsed.id == identity
+        if schema is SourceItem:
+            assert parsed.content_sha256 is None
+            assert parsed.availability_status == "unchecked"
 
 
 def test_common_company_profile_item_base_reads_orm_attributes() -> None:

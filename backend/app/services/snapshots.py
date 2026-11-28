@@ -53,7 +53,34 @@ def compare_snapshots(
     previous: dict[str, Any], current: dict[str, Any]
 ) -> list[SnapshotDifference]:
     """Compare normalized leaf paths and return stable, path-sorted changes."""
-    before, after = _flatten(previous), _flatten(current)
+    previous_version = previous.get("snapshot_schema_version", 1)
+    current_version = current.get("snapshot_schema_version", 1)
+    comparable_previous = dict(previous)
+    comparable_current = dict(current)
+    # Schema metadata controls comparison behavior; it is not company data.
+    comparable_previous.pop("snapshot_schema_version", None)
+    comparable_current.pop("snapshot_schema_version", None)
+    # Source discovery and capture provenance can vary on every research run;
+    # they are retained in the snapshot but are not company changes.
+    comparable_previous.pop("source_urls", None)
+    comparable_current.pop("source_urls", None)
+    for comparable in (comparable_previous, comparable_current):
+        registry_profile = comparable.get("registry_profile")
+        if isinstance(registry_profile, dict):
+            profile_data = dict(registry_profile)
+            profile_data.pop("source", None)
+            comparable["registry_profile"] = profile_data
+    # Older snapshots predate the enriched registry section. Its first appearance
+    # is additional coverage, not evidence that the company itself changed.
+    if (
+        not isinstance(previous_version, int)
+        or not isinstance(current_version, int)
+        or previous_version < 2
+        or current_version < 2
+    ):
+        comparable_previous.pop("registry_profile", None)
+        comparable_current.pop("registry_profile", None)
+    before, after = _flatten(comparable_previous), _flatten(comparable_current)
     changes: list[SnapshotDifference] = []
     for path in sorted(before.keys() | after.keys()):
         if path not in before:
@@ -76,6 +103,47 @@ def compare_snapshots(
                 )
             )
     return changes
+
+
+def build_corporate_change_record(
+    *,
+    workspace_id: uuid.UUID,
+    company_id: uuid.UUID,
+    from_snapshot_id: uuid.UUID,
+    to_snapshot_id: uuid.UUID,
+    differences: list[SnapshotDifference],
+) -> CorporateChange | None:
+    """Persist one event per snapshot pair, retaining every field difference.
+
+    The database's ``uq_corporate_change_pair`` intentionally permits one change
+    event for each transition; multiple leaf differences belong in that event's
+    JSON details rather than as duplicate rows for the same pair.
+    """
+    if not differences:
+        return None
+
+    change_types = {difference.change_type for difference in differences}
+    change_type = next(iter(change_types)) if len(change_types) == 1 else "updated"
+    serialized_differences = [difference.model_dump(mode="json") for difference in differences]
+    if len(serialized_differences) == 1:
+        summary = f"{differences[0].field_path} {differences[0].change_type}"
+        details = serialized_differences[0]
+    else:
+        summary = f"{len(serialized_differences)} profile fields changed"
+        details = {
+            "difference_count": len(serialized_differences),
+            "differences": serialized_differences,
+        }
+
+    return CorporateChange(
+        workspace_id=workspace_id,
+        company_id=company_id,
+        from_snapshot_id=from_snapshot_id,
+        to_snapshot_id=to_snapshot_id,
+        change_type=change_type,
+        summary=summary,
+        details=details,
+    )
 
 
 class SnapshotService:
@@ -103,18 +171,15 @@ class SnapshotService:
                 research_run_id=payload.research_run_id,
             )
             if previous is not None:
-                for diff in compare_snapshots(previous.data, data):
-                    session.add(
-                        CorporateChange(
-                            workspace_id=workspace_id,
-                            company_id=company_id,
-                            from_snapshot_id=previous.id,
-                            to_snapshot_id=current.id,
-                            change_type=diff.change_type,
-                            summary=f"{diff.field_path} {diff.change_type}",
-                            details=diff.model_dump(mode="json"),
-                        )
-                    )
+                change_record = build_corporate_change_record(
+                    workspace_id=workspace_id,
+                    company_id=company_id,
+                    from_snapshot_id=previous.id,
+                    to_snapshot_id=current.id,
+                    differences=compare_snapshots(previous.data, data),
+                )
+                if change_record is not None:
+                    session.add(change_record)
                 session.flush()
         return current
 

@@ -74,6 +74,10 @@ test('profile renders only navigation and overview by default, with dedicated in
   for (const label of ['Overview', 'Governance', 'Filings', 'Risk', 'Evidence', 'History', 'Corporate overview']) {
     assert.ok(markup.includes(label), `Expected profile to include ${label}`)
   }
+  assert.ok(markup.includes('AI-generated summary · Human review required.'))
+  assert.ok(markup.includes('Semantic support is not assessed; quote matching alone does not establish that evidence entails a claim.'))
+  assert.ok(markup.includes('class="cs-summary-disclaimer"'))
+  assert.ok(markup.includes('View reports and history'))
   assert.ok(!markup.includes('Governance intelligence'))
   assert.ok(!markup.includes('Evidence graph and inspector'))
   assert.ok(!markup.includes('Research and company history'))
@@ -95,12 +99,14 @@ test('filings tab summarizes exact coverage, explains activity and verifies offi
   }
   const markup = renderToStaticMarkup(React.createElement(FilingsTab, { profile, snapshot: profile.snapshots[0] }))
 
-  for (const text of ['Filing history', 'Group accounts filed', 'accounts-with-accounts-type-group', 'TX123', 'incomplete', 'Reported total', '410', 'Filter filing category', 'Open official filing record', 'Open document metadata', 'https://document-api.company-information.service.gov.uk/document/doc-1', 'filing-history/TX123', 'Activity to review', 'financial disclosure point']) {
+  for (const text of ['Filing history', 'Group accounts filed', 'accounts-with-accounts-type-group', 'TX123', 'incomplete', 'Reported total', '410', 'Filter filing category', 'View official filing history', 'doc-1', 'Individual document link unavailable', 'Activity to review', 'financial disclosure point']) {
     assert.ok(markup.includes(text), `Expected filings markup to include ${text}`)
   }
   assert.ok(markup.includes('cs-filing-history-disclosure'), 'Full filing history remains grouped in a disclosure section')
   assert.ok(!markup.includes('cs-filing-history-disclosure" open'), 'Full filing history starts collapsed')
-  assert.ok(markup.includes('href="https://find-and-update.company-information.service.gov.uk/company/01234567/filing-history/TX123"'))
+  assert.ok(markup.includes('href="https://find-and-update.company-information.service.gov.uk/company/01234567/filing-history"'))
+  assert.ok(!markup.includes('/filing-history/TX123"'), 'API transaction IDs are not presented as public filing URLs')
+  assert.ok(!markup.includes('document-api.company-information.service.gov.uk'), 'Authenticated metadata endpoints are not rendered as user links')
 })
 
 test('Tesco v4 filing presentation uses captured snapshot totals and category mix', () => {
@@ -123,6 +129,23 @@ test('Tesco v4 filing presentation uses captured snapshot totals and category mi
   assert.ok(!markup.includes('≥400'), 'Captured count is exact even though coverage is incomplete')
 })
 
+test('saved legacy annotations render available context and only validated public document destinations', () => {
+  const snapshot = { id: 'legacy', version: 1, captured_at: '2025-01-01T00:00:00Z', data: { registry_profile: { data: { filings: {
+    status: 'complete', items: [
+      { type: 'ANNOTATION', description: 'legacy', transaction_id: 'ANN1', annotations: [{ description: 'Legacy annotation', annotation: 'Correction recorded by the registry.' }] },
+      { type: 'AA', description: 'accounts-with-accounts-type-full', transaction_id: 'TX2', links: { document: 'https://find-and-update.company-information.service.gov.uk/company/01234567/filing-history/TX2/document?format=pdf', document_metadata: 'javascript:alert(1)' } },
+      { type: 'AA', description: 'legacy', transaction_id: 'TX3', links: { document: 'https://attacker.example/document.pdf' } },
+    ], retrieval: { item_count: 3, total_count: 3, retrieved_at: '2025-01-01T00:00:00Z' },
+  } } } } }
+  const profile = { id: 'legacy', name: 'Legacy Limited', register_id: '01234567', snapshots: [snapshot] }
+  const markup = renderToStaticMarkup(React.createElement(FilingsTab, { profile, snapshot }))
+  assert.ok(markup.includes('Correction recorded by the registry.'))
+  assert.ok(markup.includes('href="https://find-and-update.company-information.service.gov.uk/company/01234567/filing-history/TX2/document?format=pdf"'))
+  assert.ok(markup.includes('Individual document link unavailable'))
+  assert.ok(!markup.includes('attacker.example'))
+  assert.ok(!markup.includes('javascript:'))
+})
+
 test('risk tab distinguishes register observations from unavailable or incomplete information', () => {
   const profile = {
     id: 'company-5', name: 'Synthetic Risk Limited', jurisdiction: 'GB', register_id: '07654321',
@@ -143,13 +166,14 @@ test('risk tab distinguishes register observations from unavailable or incomplet
   }
   const markup = renderToStaticMarkup(React.createElement(RiskTab, { profile, snapshot: profile.snapshots[0] }))
 
-  for (const text of ['Risk indicators', 'Documented register observations', 'Charge 1 · outstanding', 'does not necessarily establish outstanding debt', 'Overdue per registry', 'Insolvency information was unavailable', 'missing insolvency records do not establish solvency', 'Fixed charge — security over specified assets', 'Synthetic operating assets', 'Synthetic secured obligations', 'Example Trustee Limited', 'The register marks this charge outstanding', 'Open related official filing', 'Open official charge record', 'Routine filing deadlines', 'Technical request details']) {
+  for (const text of ['Risk indicators', 'Documented register observations', 'Charge 1 · outstanding', 'does not necessarily establish outstanding debt', 'Overdue per registry', 'Insolvency information was unavailable', 'missing insolvency records do not establish solvency', 'Fixed charge — security over specified assets', 'Synthetic operating assets', 'Synthetic secured obligations', 'Example Trustee Limited', 'The register marks this charge outstanding', 'View official filing history', 'Open official charge record', 'Routine filing deadlines', 'Technical request details']) {
     assert.ok(markup.includes(text), `Expected risk markup to include ${text}`)
   }
   assert.ok(markup.includes('HTTP 404 · Resource not found'))
   assert.ok(markup.includes('not define that response as a confirmed-empty insolvency result'))
   assert.ok(markup.includes('https://find-and-update.company-information.service.gov.uk/company/07654321/charges/charge-1'))
-  assert.ok(markup.includes('https://find-and-update.company-information.service.gov.uk/company/07654321/filing-history/FILE123'))
+  assert.ok(markup.includes('View official filing history'))
+  assert.ok(!markup.includes('/filing-history/FILE123"'), 'Charge transaction IDs are not assumed to identify public documents')
 })
 
 test('charge status explanations distinguish register states without inferring debt', () => {

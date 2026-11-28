@@ -25,6 +25,7 @@ test('claim inspector model exposes verification status and reasoning', () => {
     verification_state: 'unverified',
     confidence: null,
     reasoning: 'The retrieved excerpt does not establish this point.',
+    evidence_quality: { quote_presence: 'present', semantic_support: 'not_assessed', human_verification: 'pending' },
     evidence: [],
   } satisfies CompanyProfile['findings'][number]
 
@@ -32,7 +33,7 @@ test('claim inspector model exposes verification status and reasoning', () => {
     title: 'A synthetic company claim.',
     verificationStatus: 'unverified',
     reasoning: 'The retrieved excerpt does not establish this point.',
-    confidence: null,
+    evidenceQuality: { quote_presence: 'present', semantic_support: 'not_assessed', human_verification: 'pending' },
   })
 })
 

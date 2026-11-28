@@ -17,7 +17,7 @@ export type CompanyProfile = CompanyListItem & {
   snapshots: { id: string; version: number; captured_at: string; data: Record<string, unknown> }[]
   research_runs: { id: string; status: string; trigger: string; started_at: string; finished_at: string | null; error_code: string | null }[]
   sources: { id: string; research_run_id: string | null; canonical_url: string; title: string | null; publisher: string | null; source_type: string; retrieved_at: string; published_at: string | null; content_sha256: string | null; availability_status: 'accessible_at_retrieval' | 'unavailable' | 'unchecked' }[]
-  findings: { id: string; research_run_id: string; claim: string; category: string; verification_state: 'supported' | 'conflicting' | 'unverified' | 'inference'; confidence: number | null; reasoning: string | null; evidence: { source_id: string; locator: string | null }[] }[]
+  findings: { id: string; research_run_id: string; claim: string; category: string; verification_state: 'supported' | 'conflicting' | 'unverified' | 'inference'; confidence: number | null; reasoning: string | null; evidence_quality?: Record<string, string | number> | null; evidence: { source_id: string; locator: string | null }[] }[]
   reports: { id: string; research_run_id: string | null; report_type: string; title: string; version: number; body: string; generated_at: string }[]
   changes: { id: string; from_snapshot_id: string; to_snapshot_id: string; change_type: string; summary: string; details: Record<string, unknown>; detected_at: string }[]
 }
@@ -44,8 +44,9 @@ export type ResearchResponse = {
   report_id: string
   report_version: number
   summary: string
+  summary_semantic_support: 'not_assessed'
   sources: { id: string; canonical_url: string; title: string; publisher: string | null; source_type: string; retrieved_at: string }[]
-  findings: { id: string; claim: string; category: string; verification_state: 'supported' | 'conflicting' | 'unverified' | 'inference'; confidence: number | null; reasoning: string | null; evidence: { source_id: string; canonical_url: string; title: string; locator: string | null }[] }[]
+  findings: { id: string; claim: string; category: string; verification_state: 'supported' | 'conflicting' | 'unverified' | 'inference'; confidence: number | null; reasoning: string | null; evidence_quality?: Record<string, string | number> | null; evidence: { source_id: string; canonical_url: string; title: string; locator: string | null }[] }[]
   usage: { provider: string; operation: string; succeeded: boolean; latency_ms: number; usage_unit: string | null; usage_quantity: number | null; input_tokens: number | null; output_tokens: number | null; estimated_cost: number | null; error_code: string | null }[]
   langsmith_trace_submitted: boolean
   langsmith_trace_id: string | null

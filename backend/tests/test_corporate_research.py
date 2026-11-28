@@ -29,6 +29,7 @@ from app.services.corporate_research import (
     _companies_house_filing_history,
     _companies_house_governance_collection,
     _companies_house_insolvency,
+    _filing_history_item,
     _finish_trace,
     _governance_item,
     _insolvency_case,
@@ -36,6 +37,7 @@ from app.services.corporate_research import (
     _json_request,
     _match_companies_house_candidate,
     _normal_name,
+    _normalized_source_url,
     _openai_error_code,
     _registry_research,
     _safe_url,
@@ -56,7 +58,7 @@ def _source(url: str, excerpt: str) -> EvidenceMaterial:
     )
 
 
-def test_supported_claim_requires_verbatim_evidence() -> None:
+def test_verbatim_quote_presence_does_not_establish_semantic_support_or_model_confidence() -> None:
     sources = [_source("https://one.example/a", "The company was incorporated in 2001.")]
     valid = ModelFinding(
         claim="The company was incorporated in 2001.",
@@ -74,17 +76,32 @@ def test_supported_claim_requires_verbatim_evidence() -> None:
 
     actual = classify_model_findings([valid, invalid], sources)
 
-    assert actual[0]["verification_state"] == "supported"
+    assert actual[0]["verification_state"] == "unverified"
     assert actual[0]["source_indexes"] == [0]
     assert actual[0]["quote_hashes"][0]
+    assert actual[0]["confidence"] is None
+    assert actual[0]["evidence_quality"]["quote_presence"] == "present"
+    assert actual[0]["evidence_quality"]["semantic_support"] == "not_assessed"
     assert actual[1]["verification_state"] == "unverified"
     assert actual[1]["confidence"] is None
 
 
 def test_conflict_requires_two_distinct_verbatim_sources() -> None:
     sources = [
-        _source("https://one.example/a", "Company status: active as of 2026."),
-        _source("https://two.example/b", "Company status: dissolved in 2025."),
+        EvidenceMaterial(
+            "https://one.example/a",
+            "One",
+            "one.example",
+            "public_web",
+            "Company status: active as of 2026.",
+        ),
+        EvidenceMaterial(
+            "https://two.example/b",
+            "Two",
+            "two.example",
+            "public_web",
+            "Company status: dissolved in 2025.",
+        ),
     ]
     finding = ModelFinding(
         claim="Sources disagree on the company's status.",
@@ -105,6 +122,11 @@ def test_conflict_requires_two_distinct_verbatim_sources() -> None:
     actual = classify_model_findings([finding, insufficient], sources)
 
     assert actual[0]["verification_state"] == "conflicting"
+    assert actual[0]["confidence"] is None
+    assert (
+        actual[0]["evidence_quality"]["semantic_support"]
+        == "model_asserted_conflict_pending_review"
+    )
     assert actual[1]["verification_state"] == "unverified"
 
 
@@ -118,6 +140,7 @@ def test_inference_is_explicit_and_does_not_claim_source_support() -> None:
     actual = classify_model_findings([finding], [])
     assert actual[0]["verification_state"] == "inference"
     assert actual[0]["source_indexes"] == []
+    assert actual[0]["evidence_quality"]["semantic_support"] == "not_assessed"
 
 
 def test_source_urls_preserve_safe_query_and_reject_embedded_credentials() -> None:
@@ -132,6 +155,7 @@ def test_source_urls_preserve_safe_query_and_reject_embedded_credentials() -> No
     )
     assert _safe_url("https://user:password@news.example/story") is None
     assert _safe_url("javascript:alert(1)") is None
+    assert _safe_url("https://news.example:invalid/story") is None
 
 
 def test_third_party_source_requires_exact_company_identity() -> None:
@@ -182,6 +206,11 @@ def test_error_page_and_wrong_entity_search_results_are_not_selected(monkeypatch
                     "title": "Tesco Atrato Depot Propco Limited",
                     "content": "Company number: 12345678. Synthetic report content.",
                 },
+                {
+                    "url": "https://www.valid.example/report/?utm_source=copy#top",
+                    "title": "Tesco Atrato Depot Propco Limited",
+                    "content": "Company number: 12345678. Synthetic duplicate report content.",
+                },
             ]
         }, UsageEvent("tavily", "public_web_search", True, 1)
 
@@ -197,7 +226,15 @@ def test_error_page_and_wrong_entity_search_results_are_not_selected(monkeypatch
     assert [source.canonical_url for source in sources] == ["https://valid.example/report"]
 
 
-def test_official_registry_values_override_model_generated_core_facts() -> None:
+def test_url_normalization_deduplicates_tracking_and_host_aliases_without_mutating_original() -> (
+    None
+):
+    original = "https://www.Example.test/report/?utm_source=mail&id=7#section"
+    assert _normalized_source_url(original) == "https://example.test/report?id=7"
+    assert original == "https://www.Example.test/report/?utm_source=mail&id=7#section"
+
+
+def test_official_registry_status_disagreement_is_retained():
     company = {
         "name": "Synthetic Example Limited",
         "register_id": "01234567",
@@ -216,13 +253,27 @@ def test_official_registry_values_override_model_generated_core_facts() -> None:
         source_type="official_registry",
         excerpt=official.excerpt,
     )
-    third_party = _source("https://aggregator.example/synthetic", "Company status: dissolved.")
+    third_party = EvidenceMaterial(
+        "https://aggregator.example/synthetic",
+        "Aggregator",
+        "aggregator.example",
+        "public_web",
+        "Company number 01234567. Company status: dissolved.",
+    )
     analysis_claim = ModelFinding(
         claim="The company is dissolved.",
         category="status",
-        verification_state="supported",
-        confidence=0.99,
-        evidence=[{"source_index": 1, "quote": "Company status: dissolved."}],
+        verification_state="conflicting",
+        evidence=[
+            {
+                "source_index": 0,
+                "quote": '"status": "active"',
+            },
+            {
+                "source_index": 1,
+                "quote": "Company number 01234567. Company status: dissolved.",
+            },
+        ],
     )
 
     findings = classify_model_findings(
@@ -231,8 +282,15 @@ def test_official_registry_values_override_model_generated_core_facts() -> None:
         company=company,
     )
 
-    assert all(item["source_indexes"] == [0] for item in findings)
-    assert not any("dissolved" in item["claim"] for item in findings)
+    assert any(
+        "dissolved" in item["claim"] and item["verification_state"] == "conflicting"
+        for item in findings
+    )
+    assert any(
+        item["evidence_quality"]["semantic_support"] == "model_asserted_conflict_pending_review"
+        for item in findings
+        if "dissolved" in item["claim"]
+    )
     assert any("registration number is 01234567" in item["claim"] for item in findings)
     assert any("status as active" in item["claim"] for item in findings)
 
@@ -831,7 +889,9 @@ def test_registry_governance_request_budget_is_six_across_both_endpoints(monkeyp
     ]
 
 
-def test_filing_history_paginates_and_keeps_only_official_metadata_links(monkeypatch) -> None:
+def test_filing_history_paginates_and_keeps_official_metadata(
+    monkeypatch,
+) -> None:
     calls = []
 
     async def fake_json_request(_client, *, operation, params, **_kwargs):
@@ -846,6 +906,24 @@ def test_filing_history_paginates_and_keeps_only_official_metadata_links(monkeyp
                 "transaction_id": f"tx-{start + index}",
                 "type": "AA",
                 "subcategory": "full",
+                "annotations": [
+                    {
+                        "annotation": "Legacy record details",
+                        "description": "legacy",
+                        "date": "2020-01-02",
+                    }
+                ],
+                "description_values": {
+                    "description": "Filing details",
+                    "unsafe": {"nested": "ignored"},
+                },
+                "resolutions": [
+                    {
+                        "document_id": "registry-doc-1",
+                        "description": "Resolution filed",
+                        "type": "RES01",
+                    }
+                ],
                 "links": {
                     "self": f"/company/01234567/filing-history/tx-{start + index}",
                     "document_metadata": (
@@ -878,11 +956,49 @@ def test_filing_history_paginates_and_keeps_only_official_metadata_links(monkeyp
         "self": "/company/01234567/filing-history/tx-0",
         "document_metadata": "https://document-api.company-information.service.gov.uk/document/doc-0",
     }
+    assert result["items"][0]["annotations"] == [
+        {"annotation": "Legacy record details", "description": "legacy", "date": "2020-01-02"}
+    ]
+    assert result["items"][0]["description_values"] == {"description": "Filing details"}
+    assert result["items"][0]["resolutions"][0]["document_id"] == "registry-doc-1"
     assert calls == [
         {"items_per_page": "100", "start_index": "0"},
         {"items_per_page": "100", "start_index": "100"},
     ]
     assert len(events) == 2
+
+
+def test_filing_history_normalization_is_safe_for_missing_malformed_and_historical_fields() -> None:
+    historical = _filing_history_item(
+        {"transaction_id": "legacy-1", "description": "legacy", "type": "ANNOTATION"}
+    )
+    assert historical is not None
+    assert historical["links"] == {}
+    assert historical["description_values"] == {}
+    assert historical["annotations"] == []
+    assert historical["resolutions"] == []
+
+    malformed = _filing_history_item(
+        {
+            "transaction_id": "bad-1",
+            "annotations": "not-an-array",
+            "description_values": ["not", "an", "object"],
+            "resolutions": [{"document_id": "doc-2", "extra": "ignored"}, None],
+            "links": {
+                "document_metadata": "javascript:alert(1)",
+                "self": "https://attacker.example/company/01234567/filing-history/x",
+                "document": "https://find-and-update.company-information.service.gov.uk/company/01234567/filing-history/x/document?token=temporary",
+            },
+        }
+    )
+    assert malformed is not None
+    assert malformed["annotations"] == []
+    assert malformed["description_values"] == {}
+    assert malformed["links"] == {
+        "document": "https://find-and-update.company-information.service.gov.uk/company/01234567/filing-history/x/document"
+    }
+    assert "temporary" not in json.dumps(malformed["links"])
+    assert malformed["resolutions"] == [{"document_id": "doc-2"}]
 
 
 def test_filing_history_rate_limit_preserves_partial_records_and_accounts_failure(
@@ -1213,6 +1329,7 @@ def test_openai_schema_uses_supported_strict_json_schema_subset() -> None:
 
     check_object(schema)
     assert set(schema["required"]) == {"summary", "findings"}
+    assert "confidence" not in schema["properties"]["findings"]["items"]["properties"]
 
 
 def test_openai_research_model_is_configurable_and_defaults_to_available_model() -> None:

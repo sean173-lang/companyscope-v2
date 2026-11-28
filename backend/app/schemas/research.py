@@ -75,6 +75,7 @@ class CorporateFindingResponse(StrictModel):
     verification_state: Literal["supported", "conflicting", "unverified", "inference"]
     confidence: Decimal | None
     reasoning: str | None
+    evidence_quality: dict[str, str | int] | None = None
     evidence: list[ResearchEvidenceRef]
 
 
@@ -107,6 +108,7 @@ class CorporateResearchResponse(StrictModel):
     report_id: UUID
     report_version: int
     summary: str
+    summary_semantic_support: Literal["not_assessed"] = "not_assessed"
     sources: list[CorporateSourceResponse]
     findings: list[CorporateFindingResponse]
     usage: list[CorporateUsageResponse]

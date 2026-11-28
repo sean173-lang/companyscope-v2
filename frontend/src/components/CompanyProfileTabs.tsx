@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react'
+import { Fragment, lazy, Suspense, useState } from 'react'
 import { Activity, ArrowUpRight, Building2, Clock3, ExternalLink, FileText, History, LayoutDashboard, Network, Search, ShieldAlert, Users } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
 import type { CompanyProfile } from '../lib/company'
@@ -41,7 +41,7 @@ function reportSummary(body: string | undefined) {
   if (!body) return null
   return body
     .replace(/^Preliminary AI-generated summary\s*\n\n/i, '')
-    .replace(/\n\nFindings require qualified human verification before legal reliance\.?\s*$/i, '')
+    .replace(/\n\n(?:The summary has not been semantically verified\. )?Findings require qualified human verification before legal reliance\.?\s*$/i, '')
     .trim() || null
 }
 
@@ -98,36 +98,45 @@ function readableFilingDescription(value: unknown) {
   return filingDescriptionLabels[value] || value.replaceAll('-', ' ').replace(/^./, (letter) => letter.toUpperCase())
 }
 
-function officialDocumentMetadataUrl(value: unknown) {
+function officialDocumentReference(value: unknown) {
   if (typeof value !== 'string') return null
   try {
     const parsed = new URL(value)
     if (parsed.protocol !== 'https:' || parsed.hostname !== 'document-api.company-information.service.gov.uk' || !parsed.pathname.startsWith('/document/') || parsed.username || parsed.password) return null
     parsed.search = ''
     parsed.hash = ''
+    return parsed.pathname.split('/').filter(Boolean).at(-1) || null
+  } catch {
+    return null
+  }
+}
+
+function publicDocumentUrl(value: unknown, expectedCompanyNumber?: string) {
+  if (typeof value !== 'string') return null
+  try {
+    const parsed = new URL(value)
+    const match = parsed.pathname.match(/^\/company\/([A-Z0-9]+)\/filing-history\/[A-Za-z0-9_-]+\/document$/i)
+    if (parsed.protocol !== 'https:' || parsed.hostname !== 'find-and-update.company-information.service.gov.uk' || parsed.username || parsed.password || !match) return null
+    if (expectedCompanyNumber && match[1].toUpperCase() !== expectedCompanyNumber.toUpperCase()) return null
+    if ([...parsed.searchParams.keys()].some((key) => !['format', 'download'].includes(key))) return null
     return parsed.toString()
   } catch {
     return null
   }
 }
 
-function publicFilingRecordUrl(value: unknown, fallbackUrl: string, expectedCompanyNumber?: string) {
-  if (typeof value !== 'string') return null
-  let path = value
-  if (value.startsWith('https://')) {
-    try {
-      const parsed = new URL(value)
-      if (parsed.hostname !== 'api.company-information.service.gov.uk' || parsed.username || parsed.password) return fallbackUrl || null
-      path = parsed.pathname
-    } catch {
-      return fallbackUrl || null
-    }
+function filingHistoryFallbackUrl(companyNumber: string) {
+  return `https://find-and-update.company-information.service.gov.uk/company/${encodeURIComponent(companyNumber)}/filing-history`
+}
+
+function filingAnnotationText(filing: RecordMap) {
+  const annotations = Array.isArray(filing.annotations) ? filing.annotations.filter((item): item is RecordMap => Boolean(item) && typeof item === 'object') : []
+  const descriptions = annotations.flatMap((item) => [item.description, item.annotation]).filter((value): value is string => typeof value === 'string' && Boolean(value.trim()))
+  if (descriptions.length) return descriptions
+  if (String(filing.type || '').toUpperCase() === 'ANNOTATION' || String(filing.description || '').toLowerCase() === 'legacy') {
+    return ['Legacy annotation. Additional annotation text was not included in this saved registry capture; review the official filing history for context.']
   }
-  const match = path.match(/^\/company\/([A-Z0-9]+)\/filing-history\/([A-Za-z0-9_-]+)$/i)
-  if (match && (!expectedCompanyNumber || match[1].toUpperCase() === expectedCompanyNumber.toUpperCase())) {
-    return `https://find-and-update.company-information.service.gov.uk/company/${match[1]}/filing-history/${match[2]}`
-  }
-  return fallbackUrl || null
+  return []
 }
 
 function publicChargeRecordUrl(value: unknown, companyNumber: string) {
@@ -197,6 +206,7 @@ const filingRationales: Record<string, string> = {
 }
 
 export function GovernanceTab({ profile, snapshot }: { profile: CompanyProfile; snapshot: Snapshot | undefined }) {
+  const sourceUrl = `https://find-and-update.company-information.service.gov.uk/company/${encodeURIComponent(profile.register_id)}`
   const [query, setQuery] = useState('')
   const [officerFilter, setOfficerFilter] = useState<'current' | 'former'>('current')
   const data = latestRegistryData(snapshot)
@@ -214,7 +224,6 @@ export function GovernanceTab({ profile, snapshot }: { profile: CompanyProfile; 
     [item.name, item.role, item.appointed_on, item.resigned_on].some((value) => String(value || '').toLowerCase().includes(query.trim().toLowerCase())),
   )
   const status = (collection: RecordMap | undefined) => typeof collection?.status === 'string' ? collection.status : 'unavailable'
-  const sourceUrl = `https://find-and-update.company-information.service.gov.uk/company/${encodeURIComponent(profile.register_id)}`
 
   return (
     <section className="cs-profile-tab-content cs-governance-view" aria-labelledby="governance-heading">
@@ -283,7 +292,7 @@ function OverviewTab({ profile, snapshot, onNavigate }: { profile: CompanyProfil
     <div className="cs-overview-identity"><div className="cs-overview-monogram"><Building2 size={20} /></div><div><h4>{profile.name}</h4><p>{profile.jurisdiction} · Company number {profile.register_id} · {profile.legal_form || 'Legal form not recorded'}</p>{address && <small>Registered office · {address}</small>}</div><span className={`cs-overview-status ${profile.status?.toLowerCase() === 'active' ? 'active' : ''}`}>{profile.status || 'Status not reported'}</span></div>
     <div className="cs-overview-metrics"><div><span>Current officers</span><strong>{governanceCountLabel(officerCollection, currentOfficers)}</strong></div><div><span>Reported controllers</span><strong>{governanceCountLabel(controlCollection, currentControls)}</strong></div><div><span>Latest snapshot</span><strong>{snapshot ? `v${snapshot.version}` : 'Unavailable'}</strong></div><div><span>Evidence sources</span><strong>{profile.sources.length}</strong></div></div>
     <div className="cs-overview-columns">
-      <section className="cs-overview-summary"><div className="cs-profile-section-heading compact"><div><span className="cs-kicker">LATEST RESEARCH</span><h4>{latestReport?.title || 'Research summary'}</h4></div><span>{latestReport ? timeLabel(latestReport.generated_at) : 'No report'}</span></div>{summary ? <p>{summary}</p> : <div className="cs-empty-note">No saved research summary is available for this company.</div>}<button className="cs-inline-link" type="button" onClick={() => onNavigate('history')}>View reports and history <ArrowUpRight size={13} /></button></section>
+      <section className="cs-overview-summary"><div className="cs-profile-section-heading compact"><div><span className="cs-kicker">LATEST RESEARCH</span><h4>{latestReport?.title || 'Research summary'}</h4></div><span>{latestReport ? timeLabel(latestReport.generated_at) : 'No report'}</span></div>{summary ? <p>{summary}</p> : <div className="cs-empty-note">No saved research summary is available for this company.</div>}<div className="cs-summary-disclaimer"><span>AI-generated summary · Human review required.</span><small>Semantic support is not assessed; quote matching alone does not establish that evidence entails a claim.</small></div><button className="cs-inline-link" type="button" onClick={() => onNavigate('history')}>View reports and history <ArrowUpRight size={13} /></button></section>
       <section className="cs-overview-findings"><div className="cs-profile-section-heading compact"><div><span className="cs-kicker">REVIEW PRIORITIES</span><h4>Recent findings</h4></div><span>{profile.findings.length} recorded</span></div>{profile.findings.length ? <div className="cs-overview-finding-list">{profile.findings.slice(0, 3).map((finding) => <article key={finding.id}><span className={`cs-verification ${finding.verification_state}`}>{finding.verification_state}</span><strong>{finding.claim}</strong><small>{finding.evidence.length} linked source{finding.evidence.length === 1 ? '' : 's'}</small></article>)}</div> : <div className="cs-empty-note">No findings are recorded in this profile.</div>}</section>
     </div>
     <div className="cs-overview-limits"><ShieldAlert size={15} /><span><strong>Evidence limitations</strong>{' '}{unavailableSources} unavailable and {uncheckedSources} unchecked sources; quote matching alone does not establish that evidence entails a claim. All findings require human review.</span><button className="cs-inline-link" type="button" onClick={() => onNavigate('evidence')}>Inspect evidence <ArrowUpRight size={13} /></button></div>
@@ -323,7 +332,6 @@ export function FilingsTab({ profile, snapshot }: { profile: CompanyProfile; sna
     const text = [item.description, item.category, item.type, item.subcategory, item.transaction_id, item.date].join(' ').toLowerCase()
     return matchesCategory && text.includes(query.trim().toLowerCase())
   }).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
-  const sourceUrl = `https://find-and-update.company-information.service.gov.uk/company/${encodeURIComponent(profile.register_id)}`
   const totalCount = typeof retrieval?.total_count === 'number' ? retrieval.total_count : null
   const capturedCount = Number(retrieval?.item_count ?? filingRecords.length)
   const focusCategories = ['capital', 'officers', 'accounts', 'confirmation-statement']
@@ -335,7 +343,7 @@ export function FilingsTab({ profile, snapshot }: { profile: CompanyProfile; sna
   })
 
   return <section className="cs-profile-tab-content cs-filings-view" aria-labelledby="filings-heading">
-    <div className="cs-profile-section-heading"><div><span className="cs-kicker">OFFICIAL REGISTRY RECORD</span><h3 id="filings-heading">Filing history</h3></div><a className="cs-governance-source" href={`${sourceUrl}/filing-history`} target="_blank" rel="noreferrer"><ExternalLink size={12} /> Companies House</a></div>
+    <div className="cs-profile-section-heading"><div><span className="cs-kicker">OFFICIAL REGISTRY RECORD</span><h3 id="filings-heading">Filing history</h3></div><a className="cs-governance-source" href={filingHistoryFallbackUrl(profile.register_id)} target="_blank" rel="noreferrer"><ExternalLink size={12} /> View official filing history</a></div>
     <p className="cs-filings-note">Registry entries are grouped into review areas. Descriptions summarize filing metadata only; filed documents have not been analyzed.</p>
     <div className="cs-filings-metrics"><div><span>Captured</span><strong>{formatCount(capturedCount)}</strong></div><div><span>Reported total</span><strong>{totalCount === null ? 'Not reported' : formatCount(totalCount)}</strong></div><div><span>Coverage</span><strong className={`cs-governance-status ${status}`}>{status.replaceAll('_', ' ')}</strong></div><div><span>Retrieved</span><strong>{timeLabel((retrieval?.retrieved_at as string | undefined) || null)}</strong></div></div>
     {status === 'unavailable' && <div className="cs-empty-note">Companies House filing history was unavailable in this snapshot. No conclusion is drawn from missing filing data.</div>}
@@ -353,10 +361,13 @@ export function FilingsTab({ profile, snapshot }: { profile: CompanyProfile; sna
       <div className="cs-filings-toolbar"><label className="cs-governance-search"><Search size={14} /><input aria-label="Search filings" placeholder="Search descriptions or transaction IDs" value={query} onChange={(event) => setQuery(event.target.value)} /></label><label className="cs-filings-category">Category<select aria-label="Filter filing category" value={category} onChange={(event) => setCategory(event.target.value)}><option value="all">All categories</option>{categories.map((value) => <option value={value} key={value}>{value.replaceAll('-', ' ')}</option>)}</select></label></div>
       <details className="cs-filing-history-disclosure"><summary>Show captured filing history <span>{filtered.length} shown of {capturedCount} captured</span></summary>
         {filtered.length ? <ol className="cs-filing-timeline">{filtered.map((filing, index) => {
-          const metadataUrl = officialDocumentMetadataUrl(objectValue(filing.links)?.document_metadata)
-          const fallbackFilingUrl = filing.transaction_id ? `${sourceUrl}/filing-history/${encodeURIComponent(String(filing.transaction_id))}` : null
-          const filingUrl = publicFilingRecordUrl(objectValue(filing.links)?.self, fallbackFilingUrl || sourceUrl, profile.register_id)
-          return <li className="cs-filing-entry" key={`${String(filing.transaction_id || filing.date || 'filing')}-${index}`}><span className="cs-filing-date">{governanceDate(filing.date)}</span><details><summary><span className="cs-filing-category">{String(filing.category || 'Category not reported').replaceAll('-', ' ')}</span><strong>{readableFilingDescription(filing.description)}</strong><small>{String(filing.type || 'Filing type not reported')}{filing.subcategory ? ` · ${String(filing.subcategory).replaceAll('-', ' ')}` : ''}</small></summary><div className="cs-filing-detail"><div><span>Registry description code</span><strong>{String(filing.description || 'Not provided')}</strong><span>Transaction ID</span><strong>{String(filing.transaction_id || 'Not provided')}</strong></div>{filingUrl && <a href={filingUrl} target="_blank" rel="noreferrer"><ExternalLink size={12} />Open official filing record</a>}{metadataUrl && <a href={metadataUrl} target="_blank" rel="noreferrer"><ExternalLink size={12} />Open document metadata</a>}{!metadataUrl && <small>Document metadata was not included in this capture.</small>}</div></details></li>
+          const links = objectValue(filing.links)
+          const documentUrl = publicDocumentUrl(links?.document, profile.register_id)
+          const documentReference = officialDocumentReference(links?.document_metadata)
+          const descriptionValues = objectValue(filing.description_values)
+          const annotationText = filingAnnotationText(filing)
+          const resolutions = Array.isArray(filing.resolutions) ? filing.resolutions.filter((item): item is RecordMap => Boolean(item) && typeof item === 'object') : []
+          return <li className="cs-filing-entry" key={`${String(filing.transaction_id || filing.date || 'filing')}-${index}`}><span className="cs-filing-date">{governanceDate(filing.date)}</span><details><summary><span className="cs-filing-category">{String(filing.category || 'Category not reported').replaceAll('-', ' ')}</span><strong>{readableFilingDescription(filing.description)}</strong><small>{String(filing.type || 'Filing type not reported')}{filing.subcategory ? ` · ${String(filing.subcategory).replaceAll('-', ' ')}` : ''}</small></summary><div className="cs-filing-detail"><div><span>Registry description code</span><strong>{String(filing.description || 'Not provided')}</strong><span>Transaction ID</span><strong>{String(filing.transaction_id || 'Not provided')}</strong>{Object.entries(descriptionValues || {}).map(([key, value]) => <Fragment key={key}><span>{key.replaceAll('_', ' ')}</span><strong>{String(value)}</strong></Fragment>)}{annotationText.map((text, annotationIndex) => <small key={`annotation-${annotationIndex}`}>{text}</small>)}{documentReference && <><span>Registry document reference</span><strong>{documentReference}</strong></>}{Boolean(filing.document_id) && <><span>Document ID</span><strong>{String(filing.document_id)}</strong></>}{resolutions.map((resolution, resolutionIndex) => <small key={`resolution-${resolutionIndex}`}>{String(resolution.description || 'Resolution')}{resolution.document_id ? ` · Document ID ${String(resolution.document_id)}` : ''}</small>)}</div>{documentUrl && <a href={documentUrl} target="_blank" rel="noreferrer"><ExternalLink size={12} />Open official document</a>}<a href={filingHistoryFallbackUrl(profile.register_id)} target="_blank" rel="noreferrer"><ExternalLink size={12} />View official filing history</a>{!documentUrl && <small>Individual document link unavailable: no public document destination was captured.</small>}</div></details></li>
         })}</ol> : <div className="cs-empty-note">{status === 'confirmed_empty' ? 'No filings were returned in this completed registry capture.' : 'No captured filings match the current search and category filters.'}</div>}
         <small className="cs-governance-freshness">{Number(retrieval?.pages || 0)} page{Number(retrieval?.pages || 0) === 1 ? '' : 's'} retrieved · {Number(retrieval?.malformed_item_count || 0)} malformed entr{Number(retrieval?.malformed_item_count || 0) === 1 ? 'y' : 'ies'} omitted</small>
       </details>
@@ -409,8 +420,7 @@ export function RiskTab({ profile, snapshot }: { profile: CompanyProfile; snapsh
       {records({ items: charge.corporate_entities_entitled }).length > 0 && <><span>Named corporate persons entitled</span>{records({ items: charge.corporate_entities_entitled }).map((entity, index) => <small key={`entity-${index}`}>{String(entity.name)} · registry role: person entitled</small>)}</>}
       {transactions.length ? <><span>Charge filing transactions</span>{transactions.map((transaction, index) => <div className="cs-risk-transaction" key={`transaction-${index}`}><small>{String(transaction.filing_type || 'Filing')} · {governanceDate(transaction.delivered_on)}{transaction.insolvency_case_number ? ` · Case ${String(transaction.insolvency_case_number)}` : ''}</small>{Array.isArray(transaction.links) && transaction.links.flatMap((linkSet) => {
         const links = objectValue(linkSet)
-        const filingUrl = publicFilingRecordUrl(links?.filing, '', profile.register_id)
-        return filingUrl ? [<a href={filingUrl} target="_blank" rel="noreferrer" key={filingUrl}><ExternalLink size={11} />Open related official filing</a>] : []
+        return links?.filing ? [<a href={filingHistoryFallbackUrl(profile.register_id)} target="_blank" rel="noreferrer" key={`filing-history-${index}`}><ExternalLink size={11} />View official filing history</a>] : []
       })}</div>)}</> : null}
       {!hasParticulars && <small>Details not captured — refresh research to retrieve available registry information.</small>}
       <small>Official charge identifier: {String(charge.official_identifier)}</small>

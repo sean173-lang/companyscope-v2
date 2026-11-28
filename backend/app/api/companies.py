@@ -173,6 +173,14 @@ def get_company(
         evidence_by_finding.setdefault(link.finding_id, []).append(
             FindingEvidenceItem(source_id=link.source_id, locator=link.locator)
         )
+    quality_by_finding: dict[str, dict[str, str | int]] = {}
+    for snapshot in snapshots:
+        quality = snapshot.data.get("analysis_quality") if isinstance(snapshot.data, dict) else None
+        quality_findings = quality.get("findings") if isinstance(quality, dict) else None
+        if isinstance(quality_findings, dict):
+            for finding_id, indicators in quality_findings.items():
+                if isinstance(finding_id, str) and isinstance(indicators, dict):
+                    quality_by_finding.setdefault(finding_id, indicators)
 
     reports = list(
         session.scalars(
@@ -245,8 +253,10 @@ def get_company(
                 claim=item.claim,
                 category=item.category,
                 verification_state=item.verification_state,
-                confidence=item.confidence,
+                # Legacy stored scores were model self-reports, not calibrated probabilities.
+                confidence=None,
                 reasoning=item.reasoning,
+                evidence_quality=quality_by_finding.get(str(item.id)),
                 evidence=evidence_by_finding.get(item.id, []),
             )
             for item in findings

@@ -32,6 +32,7 @@ const finding = {
   category: 'operations',
   verification_state: 'unverified',
   confidence: null,
+  evidence_quality: { quote_presence: 'present', entity_attribution: 'ambiguous', semantic_support: 'not_assessed', human_verification: 'pending' },
   reasoning: 'The source excerpt is insufficient to establish this.',
   evidence: [],
 }
@@ -107,6 +108,10 @@ test('claim inspector renders verification state, reasoning and associated sourc
   assert.ok(markup.includes('unverified'))
   assert.ok(markup.includes(finding.reasoning))
   assert.ok(markup.includes(source.title))
+  assert.ok(markup.includes('Evidence quality checks'))
+  assert.ok(markup.includes('semantic support'))
+  assert.ok(markup.includes('not assessed'))
+  assert.ok(!markup.includes('Model confidence'))
 })
 
 test('missing historical source records render as unavailable without dropping the claim relation', () => {

@@ -346,7 +346,7 @@ def _persist_research(
         findings.append(finding)
 
     snapshot_data = {
-        "snapshot_schema_version": 6,
+        "snapshot_schema_version": 7,
         "jurisdiction": data["jurisdiction"],
         "register_id": data["register_id"],
         "name": data["name"],
@@ -357,6 +357,14 @@ def _persist_research(
         ),
         "source_urls": [source.canonical_url for source in material.sources],
         "registry_profile": material.registry_profile,
+        "analysis_quality": {
+            "summary_semantic_support": "not_assessed",
+            "human_verification": "pending",
+            "findings": {
+                str(finding.id): finding_data.get("evidence_quality")
+                for finding, finding_data in zip(findings, material.findings, strict=True)
+            },
+        },
     }
     snapshot_repository.lock_company(session, context.workspace_id, company.id)
     previous = snapshot_repository.latest(context.session, context.workspace_id, company.id)
@@ -382,7 +390,8 @@ def _persist_research(
 
     report_body = (
         f"Preliminary AI-generated summary\n\n{material.summary}\n\n"
-        "Findings require qualified human verification before legal reliance."
+        "The summary has not been semantically verified. Findings require qualified human "
+        "verification before legal reliance."
     )
     report = report_repository.create(
         session,
@@ -495,6 +504,7 @@ async def run_corporate_research(
             verification_state=finding.verification_state,
             confidence=finding.confidence,
             reasoning=finding.reasoning,
+            evidence_quality=finding_data.get("evidence_quality"),
             evidence=[
                 ResearchEvidenceRef(
                     source_id=source_rows[index].id,
@@ -514,6 +524,7 @@ async def run_corporate_research(
         report_id=report.id,
         report_version=report.version,
         summary=material.summary,
+        summary_semantic_support="not_assessed",
         sources=[
             CorporateSourceResponse(
                 id=source.id,

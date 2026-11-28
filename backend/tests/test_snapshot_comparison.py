@@ -542,3 +542,24 @@ def test_charge_entity_capture_and_redaction_do_not_create_false_v5_to_v6_change
     }
 
     assert compare_snapshots(previous, current) == []
+
+
+def test_evidence_quality_metadata_is_not_reported_as_a_corporate_change() -> None:
+    previous = {
+        "snapshot_schema_version": 7,
+        "name": "Synthetic Example Limited",
+        "analysis_quality": {
+            "summary_semantic_support": "not_assessed",
+            "findings": {"finding-a": {"semantic_support": "not_assessed"}},
+        },
+    }
+    current = {
+        "snapshot_schema_version": 7,
+        "name": "Synthetic Example Limited",
+        "analysis_quality": {
+            "summary_semantic_support": "not_assessed",
+            "findings": {"finding-b": {"semantic_support": "not_assessed"}},
+        },
+    }
+
+    assert compare_snapshots(previous, current) == []

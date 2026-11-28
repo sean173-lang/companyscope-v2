@@ -28,7 +28,7 @@ export function claimInspectorModel(finding: InspectorClaim) {
     title: finding.claim,
     verificationStatus: finding.verification_state,
     reasoning: finding.reasoning,
-    confidence: finding.confidence,
+    evidenceQuality: finding.evidence_quality || null,
   }
 }
 

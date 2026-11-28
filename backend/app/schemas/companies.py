@@ -80,6 +80,7 @@ class FindingItem(BaseModel):
     verification_state: Literal["supported", "conflicting", "unverified", "inference"]
     confidence: Decimal | None
     reasoning: str | None
+    evidence_quality: dict[str, str | int] | None = None
     evidence: list[FindingEvidenceItem]
 
 

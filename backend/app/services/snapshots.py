@@ -65,6 +65,9 @@ def compare_snapshots(
     # they are retained in the snapshot but are not company changes.
     comparable_previous.pop("source_urls", None)
     comparable_current.pop("source_urls", None)
+    # Per-run AI evidence quality is evaluation metadata, not a corporate change.
+    comparable_previous.pop("analysis_quality", None)
+    comparable_current.pop("analysis_quality", None)
     for comparable in (comparable_previous, comparable_current):
         registry_profile = comparable.get("registry_profile")
         if isinstance(registry_profile, dict):

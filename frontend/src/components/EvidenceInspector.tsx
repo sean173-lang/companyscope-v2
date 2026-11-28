@@ -84,9 +84,15 @@ export function EvidenceInspector({
       </div>
       {claimDetails && <p className="evidence-detail-copy">
         Verification status: <strong>{claimDetails.verificationStatus}</strong>
-        {claimDetails.confidence !== null ? ' · Model confidence ' + (Number(claimDetails.confidence) * 100).toFixed(0) + '%' : ''}
         {claimDetails.reasoning ? ' · ' + claimDetails.reasoning : ''}
       </p>}
+      {claimDetails && <div className="evidence-quality" aria-label="Observable evidence quality checks">
+        <strong>Evidence quality checks</strong>
+        {claimDetails.evidenceQuality
+          ? Object.entries(claimDetails.evidenceQuality).filter(([key]) => key !== 'independent_source_count').map(([key, value]) => <span key={key}><small>{key.replaceAll('_', ' ')}</small><b>{String(value).replaceAll('_', ' ')}</b></span>)
+          : <span><small>Historical review</small><b>Quality indicators not captured for this finding</b></span>}
+        <p>Quote matching records provenance only. It does not establish semantic support or factual accuracy.</p>
+      </div>}
       {source && sourceDetails && <>
         <div className="evidence-source-meta">
           <span>{sourceDetails.publisher}</span>

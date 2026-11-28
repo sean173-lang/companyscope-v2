@@ -9,7 +9,7 @@ The ignored `backend/.env` was inspected by loading typed settings and printing 
 | Setting | Current state | Needed for the Tesco run |
 | --- | --- | --- |
 | `COMPANYSCOPE_DATABASE_URL` | Configured | Yes; runtime database access is required for persistence. |
-| `COMPANYSCOPE_MIGRATION_DATABASE_URL` | Configured | Apply Alembic revision `20261127_03` before the run; it adds one-use execution grants. |
+| `COMPANYSCOPE_MIGRATION_DATABASE_URL` | Configured | Apply current Alembic head `20261128_04` before the run; it binds the selected UK registration number to the one-use grant. |
 | `COMPANYSCOPE_DATABASE_SSLMODE` | `verify-full` | Keep as configured. |
 | `COMPANYSCOPE_DATABASE_SSLROOTCERT` | Points to an existing file | Keep as configured; do not weaken TLS. |
 | `COMPANYSCOPE_SUPABASE_URL` | Configured; public JWKS metadata returned ES256 signing keys | **Required and compatible.** The backend accepts ES256 and resolves verification keys through JWKS. |
@@ -113,7 +113,7 @@ The current database roles are already provisioned and the application schema ex
 
 ## Current local connectivity check
 
-At the latest previously verified setup, `frontend/.env` is ignored and contains the Supabase URL and public publishable key. The effective frontend API target is port 8011. The backend runtime-role check passed, the hosted database is connected, and Alembic was at `20261127_02` before this grant migration. Apply revision `20261127_03` using the migration role before testing the grant path. Supabase JWT signing uses ES256, which the backend supports; no HS256 secret is needed.
+At the latest previously verified setup, `frontend/.env` is ignored and contains the Supabase URL and public publishable key. The effective frontend API target is port 8011. The backend runtime-role check passed, and the hosted database was at revision `20261127_02` before the grant migration work. Revision `20261127_03` added grants; current code requires revision `20261128_04` for exact UK candidate binding. Apply current Alembic head using the migration role before testing the grant path. This revision was not applied remotely as part of this work. Supabase JWT signing uses ES256, which the backend supports; no HS256 secret is needed.
 
 When the API is not already running, start it from `backend/`:
 
@@ -140,7 +140,7 @@ The backend's established local port is **8011**. The workflow HTTP Request node
 
 ## Reproducible Tesco PLC test
 
-This test makes real Companies House, Tavily, and OpenAI requests and may consume quota or incur charges. It requires the listed credentials, the signed-in user's active workspace membership, the applied Alembic head, FastAPI on port 8011, and the activated n8n production webhook. The script reads the Supabase URL and public publishable key from `frontend/.env`, prompts for the account email and hidden application password, and obtains a user access token directly from Supabase Auth. It checks membership in the fixed workspace `de730c5b-453d-4eae-8727-2ab0a8bf0c35` through authenticated FastAPI before proceeding. The password and user JWT remain in the runner process; FastAPI issues an opaque two-minute single-use capability bound to the user, workspace and Tesco PLC/GB request. Only that capability is sent to n8n, never the Supabase JWT. The runner requires the exact typed confirmation `RUN TESCO PLC RESEARCH` before requesting the grant.
+This test makes real Companies House, Tavily, and OpenAI requests and may consume quota or incur charges. It requires the listed credentials, the signed-in user's active workspace membership, Alembic head `20261128_04`, FastAPI on port 8011, and the activated n8n production webhook. The script reads the Supabase URL and public publishable key from `frontend/.env`, prompts for the account email and hidden application password, and obtains a user access token directly from Supabase Auth. It checks membership in the fixed workspace `de730c5b-453d-4eae-8727-2ab0a8bf0c35` through authenticated FastAPI before proceeding. The password and user JWT remain in the runner process; FastAPI issues an opaque two-minute single-use capability bound to the user, workspace and selected Tesco PLC / `00445790` / GB registry identity. Only that capability is sent to n8n, never the Supabase JWT. The runner requires the exact typed confirmation `RUN TESCO PLC RESEARCH` before requesting the grant.
 
 With FastAPI running on port 8011 and the n8n production workflow activated, run from the repository root:
 
@@ -153,6 +153,7 @@ The authenticated grant request body is:
 ```json
 {
   "company_name": "Tesco PLC",
+  "company_number": "00445790",
   "jurisdiction": "GB",
   "confirm_external_request": true
 }

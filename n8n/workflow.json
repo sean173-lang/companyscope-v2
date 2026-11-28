@@ -1,5 +1,6 @@
 {
   "name": "CompanyScope Round 1 Corporate Intelligence POC",
+  "description": "Executes one user-confirmed, authenticated research grant. For UK research FastAPI binds the explicitly selected Companies House registration number server-side; n8n receives only the opaque single-use capability, never the JWT or company identity fields.",
   "nodes": [
     {
       "parameters": {
@@ -24,7 +25,7 @@
         "jsCode": "const request = $json.body ?? $json;\nconst executionToken = typeof request.execution_token === 'string' ? request.execution_token : '';\nif (executionToken.length < 40 || executionToken.length > 128) throw new Error('A valid one-time execution authorization is required');\nreturn { json: { execution_token: executionToken } };"
       },
       "id": "f726ea9b-7263-4b78-ae38-a2369c414008",
-      "name": "Validate Research Request",
+      "name": "Validate One-Time Research Authorization",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
@@ -74,14 +75,14 @@
       "main": [
         [
           {
-            "node": "Validate Research Request",
+            "node": "Validate One-Time Research Authorization",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Validate Research Request": {
+    "Validate One-Time Research Authorization": {
       "main": [
         [
           {

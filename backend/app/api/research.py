@@ -84,6 +84,11 @@ def issue_research_execution_grant(
     """Authorize one provider run and give n8n a short-lived, one-use capability."""
     if request.confirm_external_request is not True:
         raise HTTPException(status_code=400, detail="Explicit confirmation is required.")
+    if request.jurisdiction == "GB" and request.company_number is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Select a Companies House candidate before authorizing UK research.",
+        )
     raw_token = secrets.token_urlsafe(32)
     expires_at = datetime.now(UTC) + timedelta(minutes=2)
     token_hash = hashlib.sha256(raw_token.encode("ascii")).hexdigest()
@@ -94,16 +99,17 @@ def issue_research_execution_grant(
             text("""
                 INSERT INTO public.research_execution_grants
                     (workspace_id, auth_user_id, token_sha256, company_name,
-                     jurisdiction, expires_at)
+                     company_number, jurisdiction, expires_at)
                 VALUES
                     (:workspace_id, :auth_user_id, :token_sha256, :company_name,
-                     :jurisdiction, :expires_at)
+                     :company_number, :jurisdiction, :expires_at)
             """),
             {
                 "workspace_id": context.workspace_id,
                 "auth_user_id": context.user_id,
                 "token_sha256": token_hash,
                 "company_name": request.company_name,
+                "company_number": request.company_number,
                 "jurisdiction": request.jurisdiction,
                 "expires_at": expires_at,
             },
@@ -178,6 +184,7 @@ async def execute_authorized_research(
             company_name=grant["company_name"],
             jurisdiction=grant["jurisdiction"],
             confirm_external_request=True,
+            company_number=grant["company_number"],
         ),
         context,
         settings,

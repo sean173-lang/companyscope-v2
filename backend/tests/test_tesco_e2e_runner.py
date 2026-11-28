@@ -153,6 +153,8 @@ def test_n8n_receives_only_short_lived_execution_capability_not_user_jwt() -> No
     assert grant_request.headers["authorization"] == "Bearer dummy-jwt"
     assert "authorization" not in webhook_request.headers
     assert json.loads(webhook_request.content) == {"execution_token": capability}
+    assert json.loads(grant_request.content)["company_number"] == "00445790"
+    assert "company_number" not in json.loads(webhook_request.content)
     assert "dummy-jwt" not in capability
 
 
@@ -164,9 +166,11 @@ def test_workflow_forwards_capability_without_authorization_header() -> None:
         node for node in workflow["nodes"] if node["type"] == "n8n-nodes-base.httpRequest"
     )
     assert request_node["parameters"]["url"].endswith("/research/execute")
+    assert "selected Companies House" in workflow["description"]
     headers = request_node["parameters"]["headerParameters"]["parameters"]
     assert all(header["name"].lower() != "authorization" for header in headers)
     assert "execution_token" in request_node["parameters"]["jsonBody"]
+    assert "company_number" not in request_node["parameters"]["jsonBody"]
     code_node = next(node for node in workflow["nodes"] if node["type"] == "n8n-nodes-base.code")
     assert "Authorization" not in code_node["parameters"]["jsCode"]
     node_names = {node["name"] for node in workflow["nodes"]}
@@ -179,9 +183,8 @@ def test_workflow_forwards_capability_without_authorization_header() -> None:
     ]
     assert set(edges) <= node_names
     assert "Run One-Time Authorized FastAPI Research" in edges
-    assert workflow["connections"]["Validate Research Request"]["main"][0][0]["node"] == (
-        "Run One-Time Authorized FastAPI Research"
-    )
+    validator_edges = workflow["connections"]["Validate One-Time Research Authorization"]["main"]
+    assert validator_edges[0][0]["node"] == "Run One-Time Authorized FastAPI Research"
 
 
 @pytest.mark.parametrize(

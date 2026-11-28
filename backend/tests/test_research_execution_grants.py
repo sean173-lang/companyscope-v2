@@ -52,7 +52,8 @@ def test_issue_grant_stores_only_hash_and_binds_authenticated_workspace():
     session = FakeSession()
     response = research.issue_research_execution_grant(
         ResearchExecutionGrantRequest(
-            company_name="Tesco PLC", jurisdiction="GB", confirm_external_request=True
+            company_name="Tesco PLC", company_number="00445790", jurisdiction="GB",
+            confirm_external_request=True
         ),
         WorkspaceContext(user_id, workspace_id, session),
     )
@@ -64,6 +65,7 @@ def test_issue_grant_stores_only_hash_and_binds_authenticated_workspace():
     assert saved["workspace_id"] == workspace_id
     assert saved["auth_user_id"] == user_id
     assert saved["company_name"] == "Tesco PLC"
+    assert saved["company_number"] == "00445790"
     assert saved["jurisdiction"] == "GB"
     assert saved["token_sha256"] == hashlib.sha256(response.execution_token.encode()).hexdigest()
     assert response.execution_token not in saved["token_sha256"]
@@ -83,6 +85,20 @@ def test_issue_grant_requires_explicit_paid_request_confirmation():
     assert session.statements == []
 
 
+def test_uk_grant_requires_explicit_registry_candidate_selection():
+    session = FakeSession()
+    with pytest.raises(HTTPException) as caught:
+        research.issue_research_execution_grant(
+            ResearchExecutionGrantRequest(
+                company_name="Tesco PLC", jurisdiction="GB", confirm_external_request=True
+            ),
+            WorkspaceContext(uuid.uuid4(), uuid.uuid4(), session),
+        )
+    assert caught.value.status_code == 400
+    assert "Select a Companies House candidate" in caught.value.detail
+    assert session.statements == []
+
+
 def test_consume_uses_hash_commits_once_and_rechecks_bound_membership(monkeypatch):
     user_id, workspace_id = uuid.uuid4(), uuid.uuid4()
     token = "opaque-capability-value-that-is-long-enough-to-be-accepted"
@@ -90,6 +106,7 @@ def test_consume_uses_hash_commits_once_and_rechecks_bound_membership(monkeypatc
         "auth_user_id": user_id,
         "workspace_id": workspace_id,
         "company_name": "Tesco PLC",
+        "company_number": "00445790",
         "jurisdiction": "GB",
     }
     session = FakeSession(grant=row)
@@ -113,6 +130,7 @@ def test_consume_uses_hash_commits_once_and_rechecks_bound_membership(monkeypatc
     assert token not in repr(session.statements)
     assert session.commits == 1  # atomic one-use consumption occurs before membership lookup
     assert called["request"].company_name == "Tesco PLC"
+    assert called["request"].company_number == "00445790"
     assert called["request"].confirm_external_request is True
     assert called["context"].workspace_id == workspace_id
     assert called["context"].user_id == user_id
@@ -141,6 +159,7 @@ def test_deactivated_membership_consumes_grant_without_provider_call(monkeypatch
         "auth_user_id": uuid.uuid4(),
         "workspace_id": uuid.uuid4(),
         "company_name": "Tesco PLC",
+        "company_number": "00445790",
         "jurisdiction": "GB",
     }
 
@@ -181,3 +200,24 @@ def test_migration_keeps_grants_rls_protected_and_consume_function_narrow():
     assert "consumed_at IS NULL" in migration
     assert "expires_at > clock_timestamp()" in migration
     assert "must run as companyscope_migrator" in migration
+
+
+def test_registry_binding_migration_extends_grant_function_without_weakening_access():
+    migration = (
+        Path(__file__).resolve().parents[1]
+        / "migrations"
+        / "versions"
+        / "20261128_04_grant_company_number.py"
+    ).read_text()
+    assert "Revision 20261128_04 must run as companyscope_migrator" in migration
+    assert 'sa.Column("company_number", sa.String(length=16), nullable=True)' in migration
+    assert "company_number text" in migration
+    assert "grant_row.company_number" in migration
+    assert "SECURITY DEFINER" in migration
+    assert "SET search_path = pg_catalog, public" in migration
+    consume_grant_exec = (
+        "GRANT EXECUTE ON FUNCTION public.companyscope_consume_research_grant(text) "
+        "TO companyscope_app"
+    )
+    assert consume_grant_exec in migration
+    assert "DROP TABLE" not in migration

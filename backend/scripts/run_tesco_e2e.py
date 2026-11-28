@@ -28,6 +28,7 @@ WORKSPACE_PREFLIGHT_URL = f"{API_BASE_URL}/integrations/workspaces"
 GRANT_URL = f"{API_BASE_URL}/research/execution-grants"
 RESEARCH_BODY = {
     "company_name": "Tesco PLC",
+    "company_number": "00445790",
     "jurisdiction": "GB",
     "confirm_external_request": True,
 }

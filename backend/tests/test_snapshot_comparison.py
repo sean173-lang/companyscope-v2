@@ -115,11 +115,19 @@ def test_first_governance_capture_does_not_create_false_change_from_v2_snapshot(
 def test_governance_differences_are_compared_after_both_snapshots_are_v3() -> None:
     previous = {
         "snapshot_schema_version": 3,
-        "registry_profile": {"data": {"governance": {"officers": {"status": "complete", "items": []}}}},
+        "registry_profile": {
+            "data": {"governance": {"officers": {"status": "complete", "items": []}}}
+        },
     }
     current = {
         "snapshot_schema_version": 3,
-        "registry_profile": {"data": {"governance": {"officers": {"status": "complete", "items": [{"name": "Synthetic Director"}]}}}},
+        "registry_profile": {
+            "data": {
+                "governance": {
+                    "officers": {"status": "complete", "items": [{"name": "Synthetic Director"}]}
+                }
+            }
+        },
     }
 
     changes = compare_snapshots(previous, current)
@@ -129,34 +137,67 @@ def test_governance_differences_are_compared_after_both_snapshots_are_v3() -> No
     ]
 
 
-def test_incomplete_or_unavailable_governance_cannot_emit_resignation_or_cessation_changes() -> None:
+def test_incomplete_or_unavailable_governance_cannot_emit_resignation_or_cessation_changes() -> (
+    None
+):
     previous = {
         "snapshot_schema_version": 3,
-        "registry_profile": {"data": {"governance": {
-            "officers": {
-                "status": "complete",
-                "items": [{"name": "Synthetic Director", "status": "current", "resigned_on": None}],
-            },
-            "significant_control": {
-                "status": "complete",
-                "items": [{"name": "Synthetic Controller Ltd", "status": "current", "ceased_on": None}],
-            },
-        }}},
+        "registry_profile": {
+            "data": {
+                "governance": {
+                    "officers": {
+                        "status": "complete",
+                        "items": [
+                            {"name": "Synthetic Director", "status": "current", "resigned_on": None}
+                        ],
+                    },
+                    "significant_control": {
+                        "status": "complete",
+                        "items": [
+                            {
+                                "name": "Synthetic Controller Ltd",
+                                "status": "current",
+                                "ceased_on": None,
+                            }
+                        ],
+                    },
+                }
+            }
+        },
     }
     current = {
         "snapshot_schema_version": 3,
-        "registry_profile": {"data": {"governance": {
-            "officers": {
-                "status": "incomplete",
-                "items": [{"name": "Synthetic Director", "status": "former", "resigned_on": "2026-11-01"}],
-            },
-            "significant_control": {"status": "unavailable", "items": []},
-        }}},
+        "registry_profile": {
+            "data": {
+                "governance": {
+                    "officers": {
+                        "status": "incomplete",
+                        "items": [
+                            {
+                                "name": "Synthetic Director",
+                                "status": "former",
+                                "resigned_on": "2026-11-01",
+                            }
+                        ],
+                    },
+                    "significant_control": {"status": "unavailable", "items": []},
+                }
+            }
+        },
     }
-    previous_copy = {**previous, "registry_profile": {"data": {"governance": {
-        name: {**collection, "items": [dict(item) for item in collection["items"]]}
-        for name, collection in previous["registry_profile"]["data"]["governance"].items()
-    }}}}
+    previous_copy = {
+        **previous,
+        "registry_profile": {
+            "data": {
+                "governance": {
+                    name: {**collection, "items": [dict(item) for item in collection["items"]]}
+                    for name, collection in previous["registry_profile"]["data"][
+                        "governance"
+                    ].items()
+                }
+            }
+        },
+    }
 
     assert compare_snapshots(previous, current) == []
     assert previous == previous_copy
@@ -165,17 +206,217 @@ def test_incomplete_or_unavailable_governance_cannot_emit_resignation_or_cessati
 def test_governance_capture_status_and_retrieval_timestamps_are_not_company_changes() -> None:
     previous = {
         "snapshot_schema_version": 3,
-        "registry_profile": {"data": {"governance": {
-            "officers": {"status": "complete", "items": [], "retrieval": {"retrieved_at": "2026-01-01T00:00:00Z", "pages": 1}},
-            "significant_control": {"status": "complete", "items": [], "retrieval": {"retrieved_at": "2026-01-01T00:00:00Z", "pages": 1}},
-        }}},
+        "registry_profile": {
+            "data": {
+                "governance": {
+                    "officers": {
+                        "status": "complete",
+                        "items": [],
+                        "retrieval": {"retrieved_at": "2026-01-01T00:00:00Z", "pages": 1},
+                    },
+                    "significant_control": {
+                        "status": "complete",
+                        "items": [],
+                        "retrieval": {"retrieved_at": "2026-01-01T00:00:00Z", "pages": 1},
+                    },
+                }
+            }
+        },
     }
     current = {
         "snapshot_schema_version": 3,
-        "registry_profile": {"data": {"governance": {
-            "officers": {"status": "incomplete", "items": [], "retrieval": {"retrieved_at": "2026-01-02T00:00:00Z", "pages": 3}},
-            "significant_control": {"status": "unavailable", "items": [], "retrieval": {"retrieved_at": "2026-01-02T00:00:00Z", "pages": 0}},
-        }}},
+        "registry_profile": {
+            "data": {
+                "governance": {
+                    "officers": {
+                        "status": "incomplete",
+                        "items": [],
+                        "retrieval": {"retrieved_at": "2026-01-02T00:00:00Z", "pages": 3},
+                    },
+                    "significant_control": {
+                        "status": "unavailable",
+                        "items": [],
+                        "retrieval": {"retrieved_at": "2026-01-02T00:00:00Z", "pages": 0},
+                    },
+                }
+            }
+        },
+    }
+
+    assert compare_snapshots(previous, current) == []
+
+
+def test_first_filings_and_risk_capture_does_not_create_v3_to_v4_changes() -> None:
+    previous = {
+        "snapshot_schema_version": 3,
+        "registry_profile": {"data": {"sic_codes": ["62020"]}},
+    }
+    current = {
+        "snapshot_schema_version": 4,
+        "registry_profile": {
+            "data": {
+                "sic_codes": ["62020"],
+                "filings": {
+                    "status": "complete",
+                    "items": [{"transaction_id": "synthetic-filing"}],
+                },
+                "risk": {
+                    "charges": {
+                        "status": "complete",
+                        "items": [{"official_identifier": "synthetic-charge"}],
+                    },
+                    "insolvency": {"status": "confirmed_empty", "items": []},
+                },
+            }
+        },
+    }
+
+    assert compare_snapshots(previous, current) == []
+
+
+def test_v4_incomplete_filing_charge_and_insolvency_collections_do_not_emit_removals() -> None:
+    previous = {
+        "snapshot_schema_version": 4,
+        "registry_profile": {
+            "data": {
+                "filings": {"status": "complete", "items": [{"transaction_id": "filing-1"}]},
+                "risk": {
+                    "charges": {
+                        "status": "complete",
+                        "items": [{"official_identifier": "charge-1"}],
+                    },
+                    "insolvency": {"status": "complete", "items": [{"case_number": "case-1"}]},
+                },
+            }
+        },
+    }
+    current = {
+        "snapshot_schema_version": 4,
+        "registry_profile": {
+            "data": {
+                "filings": {"status": "incomplete", "items": []},
+                "risk": {
+                    "charges": {"status": "unavailable", "items": []},
+                    "insolvency": {"status": "incomplete", "items": []},
+                },
+            }
+        },
+    }
+    previous_copy = {
+        "snapshot_schema_version": 4,
+        "registry_profile": {
+            "data": {
+                "filings": {"status": "complete", "items": [{"transaction_id": "filing-1"}]},
+                "risk": {
+                    "charges": {
+                        "status": "complete",
+                        "items": [{"official_identifier": "charge-1"}],
+                    },
+                    "insolvency": {"status": "complete", "items": [{"case_number": "case-1"}]},
+                },
+            }
+        },
+    }
+
+    assert compare_snapshots(previous, current) == []
+    assert previous == previous_copy
+
+
+def test_complete_v4_filing_and_charge_changes_are_compared() -> None:
+    previous = {
+        "snapshot_schema_version": 4,
+        "registry_profile": {
+            "data": {
+                "filings": {"status": "complete", "items": []},
+                "risk": {"charges": {"status": "complete", "items": []}},
+            }
+        },
+    }
+    current = {
+        "snapshot_schema_version": 4,
+        "registry_profile": {
+            "data": {
+                "filings": {"status": "complete", "items": [{"transaction_id": "filing-1"}]},
+                "risk": {
+                    "charges": {
+                        "status": "complete",
+                        "items": [{"official_identifier": "charge-1"}],
+                    }
+                },
+            }
+        },
+    }
+
+    changes = compare_snapshots(previous, current)
+
+    assert [(change.field_path, change.change_type) for change in changes] == [
+        ("registry_profile.data.filings.items", "updated"),
+        ("registry_profile.data.risk.charges.items", "updated"),
+    ]
+
+
+def test_v4_to_v5_charge_detail_enrichment_is_not_reported_as_a_company_change() -> None:
+    previous = {
+        "snapshot_schema_version": 4,
+        "registry_profile": {
+            "data": {
+                "risk": {
+                    "charges": {
+                        "status": "complete",
+                        "items": [
+                            {
+                                "official_identifier": "charge-1",
+                                "charge_number": 1,
+                                "status": "outstanding",
+                                "created_on": "2009-11-04",
+                            }
+                        ],
+                    }
+                }
+            }
+        },
+    }
+    current = {
+        "snapshot_schema_version": 5,
+        "registry_profile": {
+            "data": {
+                "risk": {
+                    "charges": {
+                        "status": "complete",
+                        "items": [
+                            {
+                                "official_identifier": "charge-1",
+                                "charge_number": 1,
+                                "status": "outstanding",
+                                "created_on": "2009-11-04",
+                                "charge_id": "charge-1",
+                                "acquired_on": "2009-11-04",
+                                "covering_instrument_date": "2009-11-04",
+                                "particulars": [
+                                    {
+                                        "type": "charged-property-description",
+                                        "description": "Synthetic asset description",
+                                    }
+                                ],
+                                "secured_details": [
+                                    {
+                                        "type": "obligations-secured",
+                                        "description": "Synthetic obligation",
+                                    }
+                                ],
+                                "transactions": [
+                                    {
+                                        "filing_type": "MR04",
+                                        "delivered_on": "2009-11-25",
+                                        "links": [],
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                }
+            }
+        },
     }
 
     assert compare_snapshots(previous, current) == []
@@ -259,3 +500,45 @@ def test_multiple_snapshot_differences_aggregate_under_one_unique_pair_event() -
         )
         is None
     )
+
+
+def test_charge_entity_capture_and_redaction_do_not_create_false_v5_to_v6_changes() -> None:
+    previous = {
+        "snapshot_schema_version": 5,
+        "registry_profile": {
+            "data": {
+                "risk": {
+                    "charges": {
+                        "status": "complete",
+                        "items": [
+                            {
+                                "official_identifier": "charge-a",
+                                "particulars": [{"description": "Sort code 12-34-56"}],
+                            },
+                        ],
+                    }
+                }
+            }
+        },
+    }
+    current = {
+        "snapshot_schema_version": 6,
+        "registry_profile": {
+            "data": {
+                "risk": {
+                    "charges": {
+                        "status": "complete",
+                        "items": [
+                            {
+                                "official_identifier": "charge-a",
+                                "particulars": [{"description": "Sort code [REDACTED]"}],
+                                "corporate_entities_entitled": [],
+                            },
+                        ],
+                    }
+                }
+            }
+        },
+    }
+
+    assert compare_snapshots(previous, current) == []

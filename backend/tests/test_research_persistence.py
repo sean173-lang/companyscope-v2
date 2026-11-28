@@ -156,7 +156,7 @@ def test_persist_research_inserts_quote_locator_and_preserves_registry_profile(
     persisted_run = next(record for record in session.added if isinstance(record, ResearchRun))
     assert persisted_company.registered_address == {"locality": "Synthetic City"}
     assert persisted_run.trigger == execution_path
-    assert captured_snapshot_data[0]["snapshot_schema_version"] == 3
+    assert captured_snapshot_data[0]["snapshot_schema_version"] == 6
     assert captured_snapshot_data[0]["registry_profile"]["source"]["provider"] == "Companies House"
     # The only scalar query is the workspace-scoped company lookup; persisted links
     # receive their locator on INSERT, so no UPDATE permission is required.

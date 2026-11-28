@@ -36,6 +36,13 @@ class SnapshotItem(CompanyProfileItem):
     data: dict[str, Any]
 
 
+class ProviderFailureItem(CompanyProfileItem):
+    provider: str
+    operation: str
+    error_code: str | None
+    created_at: datetime
+
+
 class ResearchRunItem(CompanyProfileItem):
     id: UUID
     status: str
@@ -55,7 +62,9 @@ class SourceItem(CompanyProfileItem):
     retrieved_at: datetime
     published_at: datetime | None
     content_sha256: str | None = None
-    availability_status: Literal["accessible_at_retrieval", "unavailable", "unchecked"] = "unchecked"
+    availability_status: Literal["accessible_at_retrieval", "unavailable", "unchecked"] = (
+        "unchecked"
+    )
 
 
 class FindingEvidenceItem(BaseModel):
@@ -102,3 +111,4 @@ class CompanyProfile(CompanyListItem):
     findings: list[FindingItem]
     reports: list[ReportItem]
     changes: list[ChangeItem]
+    insolvency_request_failure: ProviderFailureItem | None = None

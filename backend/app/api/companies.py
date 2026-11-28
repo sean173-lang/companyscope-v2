@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from app.api.dependencies import WorkspaceContext, get_workspace_context
 from app.models import (
+    ApiUsage,
     Company,
     CompanySnapshot,
     CorporateChange,
@@ -22,11 +23,13 @@ from app.schemas.companies import (
     CompanyProfile,
     FindingEvidenceItem,
     FindingItem,
+    ProviderFailureItem,
     ReportItem,
     ResearchRunItem,
     SnapshotItem,
     SourceItem,
 )
+from app.services.charge_data import redact_charge_snapshot_text
 
 companies_router = APIRouter(prefix="/companies", tags=["companies"])
 
@@ -192,15 +195,29 @@ def get_company(
         )
     )
     latest = snapshots[0] if snapshots else None
+    insolvency_request_failure = None
+    if latest is not None and latest.research_run_id is not None:
+        failure = session.scalar(
+            select(ApiUsage)
+            .where(
+                ApiUsage.workspace_id == context.workspace_id,
+                ApiUsage.research_run_id == latest.research_run_id,
+                ApiUsage.provider == "companies_house",
+                ApiUsage.operation == "company_insolvency",
+                ApiUsage.succeeded.is_(False),
+            )
+            .order_by(ApiUsage.created_at.desc())
+            .limit(1)
+        )
+        if failure is not None:
+            insolvency_request_failure = ProviderFailureItem.model_validate(failure)
     source_items = []
     for item in sources:
         source_item = SourceItem.model_validate(item)
         # Companies House/OpenRegister returned this official record successfully at
         # retrieval time. The human-facing link itself is not checked here.
         availability = _source_availability_status(item)
-        source_items.append(
-            source_item.model_copy(update={"availability_status": availability})
-        )
+        source_items.append(source_item.model_copy(update={"availability_status": availability}))
     return CompanyProfile(
         id=company.id,
         name=company.name,
@@ -213,7 +230,12 @@ def get_company(
         latest_snapshot_version=latest.version if latest else None,
         latest_snapshot_at=latest.captured_at if latest else None,
         registered_address=company.registered_address,
-        snapshots=[SnapshotItem.model_validate(item) for item in snapshots],
+        snapshots=[
+            SnapshotItem.model_validate(item).model_copy(
+                update={"data": redact_charge_snapshot_text(item.data)}
+            )
+            for item in snapshots
+        ],
         research_runs=[ResearchRunItem.model_validate(item) for item in runs],
         sources=source_items,
         findings=[
@@ -231,4 +253,5 @@ def get_company(
         ],
         reports=[ReportItem.model_validate(item) for item in reports],
         changes=[ChangeItem.model_validate(item) for item in changes],
+        insolvency_request_failure=insolvency_request_failure,
     )

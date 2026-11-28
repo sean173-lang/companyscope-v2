@@ -346,7 +346,7 @@ def _persist_research(
         findings.append(finding)
 
     snapshot_data = {
-        "snapshot_schema_version": 3,
+        "snapshot_schema_version": 6,
         "jurisdiction": data["jurisdiction"],
         "register_id": data["register_id"],
         "name": data["name"],

@@ -9,7 +9,7 @@ const vite = await createServer({
   appType: 'custom',
   server: { middlewareMode: true, ws: false },
 })
-const { GovernanceTab, ProfilePanel } = await vite.ssrLoadModule('/src/components/CompanyProfileTabs.tsx')
+const { FilingsTab, GovernanceTab, ProfilePanel, RiskTab } = await vite.ssrLoadModule('/src/components/CompanyProfileTabs.tsx')
 
 test.after(async () => vite.close())
 
@@ -71,10 +71,129 @@ test('profile renders only navigation and overview by default, with dedicated in
   }
   const markup = renderToStaticMarkup(React.createElement(ProfilePanel, { profile, onClose() {} }))
 
-  for (const label of ['Overview', 'Governance', 'Evidence', 'History', 'Corporate overview']) {
+  for (const label of ['Overview', 'Governance', 'Filings', 'Risk', 'Evidence', 'History', 'Corporate overview']) {
     assert.ok(markup.includes(label), `Expected profile to include ${label}`)
   }
   assert.ok(!markup.includes('Governance intelligence'))
   assert.ok(!markup.includes('Evidence graph and inspector'))
   assert.ok(!markup.includes('Research and company history'))
+})
+
+test('filings tab summarizes exact coverage, explains activity and verifies official link destinations', () => {
+  const profile = {
+    id: 'company-4', name: 'Synthetic Filings Limited', jurisdiction: 'GB', register_id: '01234567',
+    legal_form: 'ltd', status: 'active', incorporation_date: '2021-01-01', last_researched_at: '2026-11-28T12:00:00Z',
+    latest_snapshot_version: 4, latest_snapshot_at: '2026-11-28T12:00:00Z', registered_address: null,
+    snapshots: [{ id: 'snapshot-4', version: 4, captured_at: '2026-11-28T12:00:00Z', data: {
+      registry_profile: { data: { filings: {
+        status: 'incomplete', filing_history_status: 'filing-history-available',
+        items: [{ date: '2025-04-05', category: 'accounts', description: 'accounts-with-accounts-type-group', transaction_id: 'TX123', type: 'AA', links: { self: '/company/01234567/filing-history/TX123', document_metadata: 'https://document-api.company-information.service.gov.uk/document/doc-1' } }],
+        retrieval: { source_url: 'https://api.company-information.service.gov.uk/company/01234567/filing-history', retrieved_at: '2026-11-28T12:00:00Z', pages: 4, item_count: 1, total_count: 410 },
+      } } },
+    } }],
+    research_runs: [], sources: [], findings: [], reports: [], changes: [],
+  }
+  const markup = renderToStaticMarkup(React.createElement(FilingsTab, { profile, snapshot: profile.snapshots[0] }))
+
+  for (const text of ['Filing history', 'Group accounts filed', 'accounts-with-accounts-type-group', 'TX123', 'incomplete', 'Reported total', '410', 'Filter filing category', 'Open official filing record', 'Open document metadata', 'https://document-api.company-information.service.gov.uk/document/doc-1', 'filing-history/TX123', 'Activity to review', 'financial disclosure point']) {
+    assert.ok(markup.includes(text), `Expected filings markup to include ${text}`)
+  }
+  assert.ok(markup.includes('cs-filing-history-disclosure'), 'Full filing history remains grouped in a disclosure section')
+  assert.ok(!markup.includes('cs-filing-history-disclosure" open'), 'Full filing history starts collapsed')
+  assert.ok(markup.includes('href="https://find-and-update.company-information.service.gov.uk/company/01234567/filing-history/TX123"'))
+})
+
+test('Tesco v4 filing presentation uses captured snapshot totals and category mix', () => {
+  const items = [
+    ...Array.from({ length: 344 }, (_, i) => ({ date: '2026-11-24', category: 'capital', description: i === 0 ? 'capital-cancellation-shares' : 'capital-return-purchase-own-shares', transaction_id: `CAP${i}`, type: 'SH06' })),
+    ...Array.from({ length: 29 }, (_, i) => ({ date: '2026-11-09', category: 'officers', description: 'appoint-person-director-company-with-name-date', transaction_id: `OFF${i}`, type: 'AP01' })),
+    ...Array.from({ length: 6 }, (_, i) => ({ date: '2026-07-25', category: 'accounts', description: 'accounts-with-accounts-type-group', transaction_id: `ACC${i}`, type: 'AA' })),
+    ...Array.from({ length: 6 }, (_, i) => ({ date: '2026-07-01', category: 'confirmation-statement', description: 'confirmation-statement-with-no-updates', transaction_id: `CS${i}`, type: 'CS01' })),
+    ...Array.from({ length: 15 }, (_, i) => ({ date: '2026-01-01', category: 'miscellaneous', description: 'miscellaneous', transaction_id: `MISC${i}`, type: 'OTH' })),
+  ]
+  const snapshot = { id: 'tesco-v4', version: 4, captured_at: '2026-11-28T14:29:45Z', data: { registry_profile: { data: { filings: {
+    status: 'incomplete', items, retrieval: { retrieved_at: '2026-11-28T14:29:30Z', pages: 4, item_count: 400, total_count: 8376 },
+  } } } } }
+  const profile = { id: 'tesco', name: 'TESCO PLC', jurisdiction: 'GB', register_id: '00445790', snapshots: [snapshot] }
+  const markup = renderToStaticMarkup(React.createElement(FilingsTab, { profile, snapshot }))
+
+  for (const text of ['Captured', '400', '8,376', 'incomplete', 'capital: 344 of 400', 'officers: 29 of 400', 'accounts: 6 of 400', 'confirmation-statement: 6 of 400', '7,976 not captured', 'Cancellation of shares with a statement of capital']) {
+    assert.ok(markup.includes(text), `Expected Tesco v4 filing markup to include ${text}`)
+  }
+  assert.ok(!markup.includes('≥400'), 'Captured count is exact even though coverage is incomplete')
+})
+
+test('risk tab distinguishes register observations from unavailable or incomplete information', () => {
+  const profile = {
+    id: 'company-5', name: 'Synthetic Risk Limited', jurisdiction: 'GB', register_id: '07654321',
+    legal_form: 'ltd', status: 'active', incorporation_date: '2021-01-01', last_researched_at: '2026-11-28T12:00:00Z',
+    latest_snapshot_version: 4, latest_snapshot_at: '2026-11-28T12:00:00Z', registered_address: null,
+    snapshots: [{ id: 'snapshot-4', version: 4, captured_at: '2026-11-28T12:00:00Z', data: {
+      registry_profile: { data: {
+        accounts: { overdue: true, next_due: '2026-10-31', last_accounts: { made_up_to: '2025-12-31' } },
+        confirmation_statement: { overdue: false, next_due: '2026-12-31' },
+        risk: {
+          charges: { status: 'complete', items: [{ official_identifier: 'charge-1', charge_number: 1, status: 'outstanding', created_on: '2024-01-02', classification: [{ type: 'nature-of-charge', description: 'Fixed charge' }], particulars: [{ type: 'charged-property-description', description: 'Synthetic operating assets', contains_fixed_charge: true }], secured_details: [{ type: 'obligations-secured', description: 'Synthetic secured obligations' }], corporate_entities_entitled: [{ name: 'Example Trustee Limited', registry_role: 'person-entitled' }], links: ['/company/07654321/charges/charge-1'], transactions: [{ delivered_on: '2024-01-03', filing_type: 'MR01', links: [{ filing: '/company/07654321/filing-history/FILE123' }] }] }], retrieval: { retrieved_at: '2026-11-28T12:00:00Z', item_count: 1 } },
+          insolvency: { status: 'unavailable', company_status: null, items: [], retrieval: { retrieved_at: '2026-11-28T12:00:00Z', item_count: 0 } },
+        },
+      } },
+    } }],
+    research_runs: [], sources: [], findings: [], reports: [], changes: [],
+    insolvency_request_failure: { provider: 'companies_house', operation: 'company_insolvency', error_code: 'provider_request_rejected_404', created_at: '2026-11-28T12:00:00Z' },
+  }
+  const markup = renderToStaticMarkup(React.createElement(RiskTab, { profile, snapshot: profile.snapshots[0] }))
+
+  for (const text of ['Risk indicators', 'Documented register observations', 'Charge 1 · outstanding', 'does not necessarily establish outstanding debt', 'Overdue per registry', 'Insolvency information was unavailable', 'missing insolvency records do not establish solvency', 'Fixed charge — security over specified assets', 'Synthetic operating assets', 'Synthetic secured obligations', 'Example Trustee Limited', 'The register marks this charge outstanding', 'Open related official filing', 'Open official charge record', 'Routine filing deadlines', 'Technical request details']) {
+    assert.ok(markup.includes(text), `Expected risk markup to include ${text}`)
+  }
+  assert.ok(markup.includes('HTTP 404 · Resource not found'))
+  assert.ok(markup.includes('not define that response as a confirmed-empty insolvency result'))
+  assert.ok(markup.includes('https://find-and-update.company-information.service.gov.uk/company/07654321/charges/charge-1'))
+  assert.ok(markup.includes('https://find-and-update.company-information.service.gov.uk/company/07654321/filing-history/FILE123'))
+})
+
+test('charge status explanations distinguish register states without inferring debt', () => {
+  const items = [
+    { official_identifier: 'out', charge_number: 1, status: 'outstanding' },
+    { official_identifier: 'part', charge_number: 2, status: 'part-satisfied' },
+    { official_identifier: 'sat', charge_number: 3, status: 'satisfied' },
+  ]
+  const snapshot = { id: 'charges', version: 6, captured_at: '2026-11-28T12:00:00Z', data: { registry_profile: { data: { risk: {
+    charges: { status: 'complete', items },
+    insolvency: { status: 'confirmed_empty', items: [] },
+  } } } } }
+  const profile = { id: 'sample', name: 'Sample Limited', register_id: '01234567', snapshots: [snapshot], sources: [], reports: [], findings: [], changes: [] }
+  const markup = renderToStaticMarkup(React.createElement(RiskTab, { profile, snapshot }))
+  for (const text of [
+    'The register marks this charge outstanding.',
+    'The register records partial satisfaction.',
+    'The register records this charge as satisfied.',
+    'not proof of an unpaid debt',
+  ]) assert.ok(markup.includes(text), `Expected charge status explanation: ${text}`)
+})
+
+test('Tesco v4 risk tab prioritizes its recorded charge and filing-deadline observations', () => {
+  const chargeItems = [
+    { official_identifier: '9', charge_number: 9, status: 'outstanding', created_on: '2009-11-04' },
+    { official_identifier: '8', charge_number: 8, status: 'outstanding', created_on: '2009-11-04' },
+    ...Array.from({ length: 7 }, (_, i) => ({ official_identifier: String(i + 1), charge_number: i + 1, status: 'fully-satisfied', created_on: '2005-01-01', satisfied_on: '2009-11-25' })),
+  ]
+  const snapshot = { id: 'tesco-v4', version: 4, captured_at: '2026-11-28T14:29:45Z', data: { registry_profile: { data: {
+    accounts: { overdue: false, next_due: '2027-08-26', last_accounts: { made_up_to: '2026-02-28' } },
+    confirmation_statement: { overdue: false, next_due: '2027-07-02', last_made_up_to: '2026-06-18' },
+    risk: {
+      charges: { status: 'complete', items: chargeItems, retrieval: { retrieved_at: '2026-11-28T14:29:30Z', item_count: 9, total_count: 9 } },
+      insolvency: { status: 'unavailable', items: [], retrieval: { retrieved_at: '2026-11-28T14:29:30Z', item_count: 0 } },
+    },
+  } } } }
+  const profile = {
+    id: 'tesco', name: 'TESCO PLC', jurisdiction: 'GB', register_id: '00445790', snapshots: [snapshot],
+    insolvency_request_failure: { provider: 'companies_house', operation: 'company_insolvency', error_code: 'provider_request_rejected_404', created_at: '2026-11-28T14:29:30Z' },
+  }
+  const markup = renderToStaticMarkup(React.createElement(RiskTab, { profile, snapshot }))
+
+  for (const text of ['9', '2 outstanding', '7 satisfied', 'Charge 9', 'Registered security interest', '2009-11-04', 'Not marked overdue', '2027-08-26', '2027-07-02', 'HTTP 404 · Resource not found']) {
+    assert.ok(markup.includes(text), `Expected Tesco v4 risk markup to include ${text}`)
+  }
+  assert.ok(markup.includes('Details not captured — refresh research to retrieve available registry information.'))
 })

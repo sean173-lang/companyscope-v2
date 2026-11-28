@@ -5,6 +5,7 @@ from uuid import uuid4
 from app.schemas.companies import (
     ChangeItem,
     CompanyProfileItem,
+    ProviderFailureItem,
     ReportItem,
     ResearchRunItem,
     SnapshotItem,
@@ -73,6 +74,17 @@ def test_company_profile_items_validate_sqlalchemy_style_attributes() -> None:
         if schema is SourceItem:
             assert parsed.content_sha256 is None
             assert parsed.availability_status == "unchecked"
+
+    failure = ProviderFailureItem.model_validate(
+        SimpleNamespace(
+            provider="companies_house",
+            operation="company_insolvency",
+            error_code="provider_request_rejected_404",
+            created_at=now,
+        )
+    )
+    assert failure.provider == "companies_house"
+    assert failure.error_code == "provider_request_rejected_404"
 
 
 def test_common_company_profile_item_base_reads_orm_attributes() -> None:

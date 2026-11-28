@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.models import CompanySnapshot, CorporateChange
 from app.repositories.snapshots import SnapshotRepository
 from app.schemas.persistence import SnapshotCreate, SnapshotDifference
+from app.services.charge_data import redact_charge_snapshot_text
 
 
 def _json_value(value: Any) -> Any:
@@ -107,14 +108,22 @@ def compare_snapshots(
         current_data = dict(current_data) if isinstance(current_data, dict) else {}
         previous_governance = previous_data.get("governance")
         current_governance = current_data.get("governance")
-        previous_governance = dict(previous_governance) if isinstance(previous_governance, dict) else {}
-        current_governance = dict(current_governance) if isinstance(current_governance, dict) else {}
+        previous_governance = (
+            dict(previous_governance) if isinstance(previous_governance, dict) else {}
+        )
+        current_governance = (
+            dict(current_governance) if isinstance(current_governance, dict) else {}
+        )
         reliable_statuses = {"complete", "confirmed_empty"}
         for collection_name in ("officers", "significant_control"):
             previous_collection = previous_governance.get(collection_name)
             current_collection = current_governance.get(collection_name)
-            previous_collection = dict(previous_collection) if isinstance(previous_collection, dict) else {}
-            current_collection = dict(current_collection) if isinstance(current_collection, dict) else {}
+            previous_collection = (
+                dict(previous_collection) if isinstance(previous_collection, dict) else {}
+            )
+            current_collection = (
+                dict(current_collection) if isinstance(current_collection, dict) else {}
+            )
             coverage_is_reliable = (
                 previous_collection.get("status") in reliable_statuses
                 and current_collection.get("status") in reliable_statuses
@@ -136,6 +145,163 @@ def compare_snapshots(
         current_profile["data"] = current_data
         comparable_previous["registry_profile"] = previous_profile
         comparable_current["registry_profile"] = current_profile
+    versions_support_corporate_records = (
+        isinstance(previous_version, int)
+        and isinstance(current_version, int)
+        and previous_version >= 4
+        and current_version >= 4
+    )
+    if not versions_support_corporate_records:
+        # Filing/risk sections first appear in v4; do not report added fields
+        # when comparing any earlier snapshot schema.
+        for comparable in (comparable_previous, comparable_current):
+            registry_profile = comparable.get("registry_profile")
+            if isinstance(registry_profile, dict):
+                profile_data = registry_profile.get("data")
+                if isinstance(profile_data, dict):
+                    profile_data = dict(profile_data)
+                    profile_data.pop("filings", None)
+                    profile_data.pop("risk", None)
+                    registry_profile = dict(registry_profile)
+                    registry_profile["data"] = profile_data
+                    comparable["registry_profile"] = registry_profile
+    else:
+        # An incomplete current capture cannot imply a filing, charge, or
+        # proceeding was removed. Compare those records only across two reliable
+        # collection captures; retain all original JSON on the saved snapshots.
+        comparable_profiles = []
+        for comparable in (comparable_previous, comparable_current):
+            registry_profile = comparable.get("registry_profile")
+            registry_profile = dict(registry_profile) if isinstance(registry_profile, dict) else {}
+            data = registry_profile.get("data")
+            data = dict(data) if isinstance(data, dict) else {}
+            risk = data.get("risk")
+            risk = dict(risk) if isinstance(risk, dict) else {}
+            comparable_profiles.append((comparable, registry_profile, data, risk))
+        collection_paths = (
+            ("filings",),
+            ("risk", "charges"),
+            ("risk", "insolvency"),
+        )
+        for path in collection_paths:
+            collections: list[dict[str, Any]] = []
+            for _comparable, _registry_profile, data, risk in comparable_profiles:
+                container = risk if path[0] == "risk" else data
+                collection_value = container.get(path[-1])
+                collections.append(
+                    dict(collection_value) if isinstance(collection_value, dict) else {}
+                )
+            coverage_is_reliable = all(
+                collection.get("status") in {"complete", "confirmed_empty"}
+                for collection in collections
+            )
+            for collection in collections:
+                if not coverage_is_reliable:
+                    collection.pop("items", None)
+                collection.pop("status", None)
+                collection.pop("retrieval", None)
+                if path == ("filings",):
+                    collection.pop("filing_history_status", None)
+            for (comparable, _registry_profile, data, risk), collection in zip(
+                comparable_profiles, collections, strict=True
+            ):
+                container = risk if path[0] == "risk" else data
+                container[path[-1]] = collection
+                if path[0] == "risk":
+                    data["risk"] = risk
+                _registry_profile["data"] = data
+                comparable["registry_profile"] = _registry_profile
+    versions_support_charge_detail_fields = (
+        isinstance(previous_version, int)
+        and isinstance(current_version, int)
+        and previous_version >= 5
+        and current_version >= 5
+    )
+    if not versions_support_charge_detail_fields:
+        # Charge particulars and linked transactions first appear in v5. Their
+        # capture on an existing v4 charge is enrichment, not a new register event.
+        enriched_charge_fields = {
+            "charge_id",
+            "acquired_on",
+            "covering_instrument_date",
+            "particulars",
+            "secured_details",
+            "transactions",
+        }
+        for comparable in (comparable_previous, comparable_current):
+            registry_profile = comparable.get("registry_profile")
+            if not isinstance(registry_profile, dict):
+                continue
+            profile_data = registry_profile.get("data")
+            if not isinstance(profile_data, dict):
+                continue
+            profile_data = dict(profile_data)
+            risk = profile_data.get("risk")
+            if not isinstance(risk, dict):
+                continue
+            risk = dict(risk)
+            charges = risk.get("charges")
+            if not isinstance(charges, dict):
+                continue
+            charges = dict(charges)
+            charge_items = charges.get("items")
+            if isinstance(charge_items, list):
+                charges["items"] = [
+                    {key: value for key, value in item.items() if key not in enriched_charge_fields}
+                    if isinstance(item, dict)
+                    else item
+                    for item in charge_items
+                ]
+            risk["charges"] = charges
+            profile_data["risk"] = risk
+            registry_profile = dict(registry_profile)
+            registry_profile["data"] = profile_data
+            comparable["registry_profile"] = registry_profile
+    versions_support_corporate_charge_entities = (
+        isinstance(previous_version, int)
+        and isinstance(current_version, int)
+        and previous_version >= 6
+        and current_version >= 6
+    )
+    if not versions_support_corporate_charge_entities:
+        # Explicitly typed legal entities on a charge first appear in v6.
+        for comparable in (comparable_previous, comparable_current):
+            registry_profile = comparable.get("registry_profile")
+            if not isinstance(registry_profile, dict):
+                continue
+            registry_profile = dict(registry_profile)
+            profile_data = registry_profile.get("data")
+            if not isinstance(profile_data, dict):
+                continue
+            profile_data = dict(profile_data)
+            risk = profile_data.get("risk")
+            if not isinstance(risk, dict):
+                continue
+            risk = dict(risk)
+            charges = risk.get("charges")
+            if not isinstance(charges, dict):
+                continue
+            charges = dict(charges)
+            charge_items = charges.get("items")
+            if isinstance(charge_items, list):
+                charges["items"] = [
+                    {
+                        key: value
+                        for key, value in item.items()
+                        if key != "corporate_entities_entitled"
+                    }
+                    if isinstance(item, dict)
+                    else item
+                    for item in charge_items
+                ]
+            risk["charges"] = charges
+            profile_data["risk"] = risk
+            registry_profile["data"] = profile_data
+            comparable["registry_profile"] = registry_profile
+    # Compare a redacted projection so adding the new privacy filter cannot emit
+    # a false corporate change for an existing description containing bank details.
+    comparable_previous = redact_charge_snapshot_text(comparable_previous)
+    comparable_current = redact_charge_snapshot_text(comparable_current)
     before, after = _flatten(comparable_previous), _flatten(comparable_current)
     changes: list[SnapshotDifference] = []
     for path in sorted(before.keys() | after.keys()):

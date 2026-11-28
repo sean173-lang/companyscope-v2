@@ -25,6 +25,10 @@ from openai import APIError, AsyncOpenAI
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.core.config import Settings
+from app.services.charge_data import (
+    is_explicit_legal_entity_name,
+    redact_sensitive_financial_details,
+)
 
 MAX_EVIDENCE_SOURCES = 6
 MAX_EXCERPT_CHARS = 1200
@@ -170,7 +174,9 @@ def _safe_url(value: str) -> str | None:
         (key, query_value)
         for key, query_value in parse_qsl(parsed.query, keep_blank_values=True)
         if (normalized_key := key.lower().replace("-", "_")) not in sensitive_query_names
-        and not normalized_key.endswith(("_token", "_secret", "_signature", "_credential", "_api_key"))
+        and not normalized_key.endswith(
+            ("_token", "_secret", "_signature", "_credential", "_api_key")
+        )
     ]
     safe_fragment = parsed.fragment
     if re.search(
@@ -250,7 +256,8 @@ def _registry_link(value: Any) -> str | None:
         return None
     if (
         parsed.scheme != "https"
-        or parsed.hostname not in {
+        or parsed.hostname
+        not in {
             "api.company-information.service.gov.uk",
             "find-and-update.company-information.service.gov.uk",
         }
@@ -273,7 +280,9 @@ def _registry_dates(value: Any, fields: tuple[str, ...]) -> dict[str, Any] | Non
             reference = raw if isinstance(raw, dict) else {}
             result[field_name] = {
                 "day": reference.get("day") if isinstance(reference.get("day"), int) else None,
-                "month": reference.get("month") if isinstance(reference.get("month"), int) else None,
+                "month": reference.get("month")
+                if isinstance(reference.get("month"), int)
+                else None,
             }
         elif field_name == "last_accounts":
             accounts = raw if isinstance(raw, dict) else {}
@@ -300,11 +309,13 @@ def _companies_house_profile_details(profile: dict[str, Any]) -> dict[str, Any]:
                 continue
             name = _profile_text(item.get("name"), limit=300)
             if name:
-                previous_names.append({
-                    "name": name,
-                    "effective_from": _profile_date(item.get("effective_from")),
-                    "ceased_on": _profile_date(item.get("ceased_on")),
-                })
+                previous_names.append(
+                    {
+                        "name": name,
+                        "effective_from": _profile_date(item.get("effective_from")),
+                        "ceased_on": _profile_date(item.get("ceased_on")),
+                    }
+                )
 
     sic_codes_raw = profile.get("sic_codes")
     sic_codes = (
@@ -330,7 +341,13 @@ def _companies_house_profile_details(profile: dict[str, Any]) -> dict[str, Any]:
         "previous_company_names": previous_names,
         "accounts": _registry_dates(
             profile.get("accounts"),
-            ("accounting_reference_date", "last_accounts", "next_due", "next_made_up_to", "overdue"),
+            (
+                "accounting_reference_date",
+                "last_accounts",
+                "next_due",
+                "next_made_up_to",
+                "overdue",
+            ),
         ),
         "confirmation_statement": _registry_dates(
             profile.get("confirmation_statement"),
@@ -343,6 +360,9 @@ def _companies_house_profile_details(profile: dict[str, Any]) -> dict[str, Any]:
 _GOVERNANCE_PAGE_SIZE = 100
 _GOVERNANCE_MAX_PAGES = 3
 _GOVERNANCE_MAX_REQUESTS = 6
+_CORPORATE_RECORD_MAX_REQUESTS = 6
+_FILING_HISTORY_MAX_PAGES = 4
+_CORPORATE_RECORD_MAX_ITEMS = 400
 _PSC_STATEMENTS = {
     "no-individual-or-entity-with-significant-control": (
         "No individual or entity with significant control has been identified"
@@ -411,7 +431,11 @@ def _governance_item(item: Any, collection: str) -> dict[str, Any] | None:
             return None
         raw_control = item.get("natures_of_control")
         controls = (
-            [_profile_text(value, limit=120) for value in raw_control[:20] if isinstance(value, str)]
+            [
+                _profile_text(value, limit=120)
+                for value in raw_control[:20]
+                if isinstance(value, str)
+            ]
             if isinstance(raw_control, list)
             else []
         )
@@ -440,7 +464,9 @@ async def _companies_house_governance_collection(
     max_requests: int = _GOVERNANCE_MAX_PAGES,
 ) -> tuple[dict[str, Any], list[UsageEvent]]:
     """Fetch a bounded number of explicit 100-item pages, retaining partial results."""
-    endpoint = f"https://api.company-information.service.gov.uk/company/{company_number}/{collection}"
+    endpoint = (
+        f"https://api.company-information.service.gov.uk/company/{company_number}/{collection}"
+    )
     records: list[dict[str, Any]] = []
     events: list[UsageEvent] = []
     seen: set[str] = set()
@@ -461,7 +487,10 @@ async def _companies_house_governance_collection(
                 method="GET",
                 url=endpoint,
                 headers={"Authorization": authorization},
-                params={"items_per_page": str(_GOVERNANCE_PAGE_SIZE), "start_index": str(start_index)},
+                params={
+                    "items_per_page": str(_GOVERNANCE_PAGE_SIZE),
+                    "start_index": str(start_index),
+                },
             )
         except ResearchExecutionError as exc:
             events.extend(exc.usage_events)
@@ -517,6 +546,463 @@ async def _companies_house_governance_collection(
                 "malformed_item_count": malformed_item_count,
                 "page_size": _GOVERNANCE_PAGE_SIZE,
                 "max_pages": request_limit,
+            },
+        },
+        events,
+    )
+
+
+def _official_research_link(value: Any) -> str | None:
+    """Normalize only official Companies House API, document, or web links."""
+    link = _profile_text(value, limit=1500)
+    if not link:
+        return None
+    if link.startswith("/"):
+        return link if not link.startswith("//") else None
+    try:
+        parsed = urlsplit(link)
+    except ValueError:
+        return None
+    allowed_hosts = {
+        "api.company-information.service.gov.uk",
+        "document-api.company-information.service.gov.uk",
+        "find-and-update.company-information.service.gov.uk",
+    }
+    if (
+        parsed.scheme != "https"
+        or parsed.hostname not in allowed_hosts
+        or parsed.username
+        or parsed.password
+    ):
+        return None
+    return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", ""))
+
+
+def _filing_history_item(item: Any) -> dict[str, Any] | None:
+    if not isinstance(item, dict):
+        return None
+    links_raw = item.get("links")
+    links_raw = links_raw if isinstance(links_raw, dict) else {}
+    links = {
+        name: safe
+        for name in ("self", "document_metadata")
+        if isinstance((safe := _official_research_link(links_raw.get(name))), str)
+    }
+    transaction_id = _profile_text(item.get("transaction_id"), limit=120)
+    filing_date = _profile_date(item.get("date"))
+    description = _profile_text(item.get("description"), limit=500)
+    if not filing_date and not transaction_id and not description:
+        return None
+    return {
+        "date": filing_date,
+        "category": _profile_text(item.get("category"), limit=80),
+        "description": description,
+        "transaction_id": transaction_id,
+        "type": _profile_text(item.get("type"), limit=120),
+        "subcategory": _profile_text(item.get("subcategory"), limit=120),
+        "links": links,
+    }
+
+
+async def _companies_house_filing_history(
+    client: httpx.AsyncClient,
+    *,
+    authorization: str,
+    company_number: str,
+    max_requests: int,
+) -> tuple[dict[str, Any], list[UsageEvent]]:
+    endpoint = (
+        f"https://api.company-information.service.gov.uk/company/{company_number}/filing-history"
+    )
+    records: list[dict[str, Any]] = []
+    events: list[UsageEvent] = []
+    seen: set[str] = set()
+    total_count: int | None = None
+    malformed_item_count = 0
+    pages = 0
+    start_index = 0
+    request_limit = min(_FILING_HISTORY_MAX_PAGES, max(0, max_requests))
+    status = "incomplete" if request_limit == 0 else "complete"
+    filing_history_status: str | None = None
+    for page in range(request_limit):
+        try:
+            payload, event = await _json_request(
+                client,
+                provider="companies_house",
+                operation="company_filing_history",
+                method="GET",
+                url=endpoint,
+                headers={"Authorization": authorization},
+                params={
+                    "items_per_page": str(_GOVERNANCE_PAGE_SIZE),
+                    "start_index": str(start_index),
+                },
+            )
+        except ResearchExecutionError as exc:
+            events.extend(exc.usage_events)
+            status = "unavailable" if pages == 0 else "incomplete"
+            break
+        events.append(event)
+        pages += 1
+        raw_items = payload.get("items")
+        filing_status = _profile_text(payload.get("filing_history_status"), limit=100)
+        if filing_status is not None:
+            filing_history_status = filing_status
+        raw_total = payload.get("total_count")
+        if isinstance(raw_total, int) and raw_total >= 0:
+            total_count = raw_total
+        if not isinstance(raw_items, list):
+            status = "unavailable" if pages == 1 else "incomplete"
+            break
+        if filing_status and filing_status != "filing-history-available":
+            status = "unavailable"
+            break
+        for raw_item in raw_items:
+            mapped = _filing_history_item(raw_item)
+            if mapped is None:
+                malformed_item_count += 1
+                continue
+            identity = mapped.get("transaction_id") or mapped.get("links", {}).get("self")
+            if identity is None or identity not in seen:
+                records.append(mapped)
+                if identity is not None:
+                    seen.add(identity)
+        if total_count is not None:
+            if start_index + len(raw_items) >= total_count:
+                break
+            if not raw_items:
+                status = "incomplete"
+                break
+            start_index += len(raw_items)
+        elif len(raw_items) < _GOVERNANCE_PAGE_SIZE:
+            break
+        else:
+            start_index += _GOVERNANCE_PAGE_SIZE
+        if page == request_limit - 1:
+            status = "incomplete"
+    if status == "complete" and total_count == 0 and not records:
+        status = "confirmed_empty"
+    elif status == "complete" and not records and total_count is None:
+        status = "incomplete"
+    if malformed_item_count and status in {"complete", "confirmed_empty"}:
+        status = "incomplete"
+    return (
+        {
+            "status": status,
+            "filing_history_status": filing_history_status,
+            "items": records[:_CORPORATE_RECORD_MAX_ITEMS],
+            "retrieval": {
+                "source_url": endpoint,
+                "retrieved_at": datetime.now(UTC).isoformat(),
+                "pages": pages,
+                "item_count": len(records[:_CORPORATE_RECORD_MAX_ITEMS]),
+                "total_count": total_count,
+                "malformed_item_count": malformed_item_count,
+                "page_size": _GOVERNANCE_PAGE_SIZE,
+                "max_pages": request_limit,
+            },
+        },
+        events,
+    )
+
+
+def _charge_item(item: Any) -> dict[str, Any] | None:
+    if not isinstance(item, dict):
+        return None
+    charge_id = _profile_text(item.get("id"), limit=120)
+    charge_number = (
+        item.get("charge_number") if isinstance(item.get("charge_number"), int) else None
+    )
+    if not charge_id and charge_number is None:
+        return None
+
+    def charge_text(value: Any, *, limit: int) -> str | None:
+        return redact_sensitive_financial_details(_profile_text(value, limit=limit))
+
+    raw_classification = item.get("classification")
+    classification = []
+    if isinstance(raw_classification, list):
+        for entry in raw_classification[:10]:
+            if not isinstance(entry, dict):
+                continue
+            type_name = _profile_text(entry.get("type"), limit=80)
+            description = charge_text(entry.get("description"), limit=300)
+            if type_name or description:
+                classification.append({"type": type_name, "description": description})
+    raw_links = item.get("links")
+    if isinstance(raw_links, list):
+        links = [
+            safe
+            for entry in raw_links[:10]
+            if isinstance(entry, dict)
+            and isinstance((safe := _official_research_link(entry.get("self"))), str)
+        ]
+    else:
+        links = []
+    particulars = []
+    raw_particulars = item.get("particulars")
+    if isinstance(raw_particulars, list):
+        for entry in raw_particulars[:20]:
+            if not isinstance(entry, dict):
+                continue
+            mapped = {
+                "type": _profile_text(entry.get("type"), limit=100),
+                "description": charge_text(entry.get("description"), limit=1200),
+            }
+            for flag in (
+                "contains_fixed_charge",
+                "contains_floating_charge",
+                "contains_negative_pledge",
+                "floating_charge_covers_all",
+                "chargor_acting_as_bare_trustee",
+            ):
+                if isinstance(entry.get(flag), bool):
+                    mapped[flag] = entry[flag]
+            if mapped["type"] or mapped["description"] or len(mapped) > 2:
+                particulars.append(mapped)
+    secured_details = []
+    raw_secured_details = item.get("secured_details")
+    if isinstance(raw_secured_details, list):
+        for entry in raw_secured_details[:20]:
+            if not isinstance(entry, dict):
+                continue
+            detail = {
+                "type": _profile_text(entry.get("type"), limit=100),
+                "description": charge_text(entry.get("description"), limit=1200),
+            }
+            if detail["type"] or detail["description"]:
+                secured_details.append(detail)
+    transactions = []
+    raw_transactions = item.get("transactions")
+    if isinstance(raw_transactions, list):
+        for entry in raw_transactions[:50]:
+            if not isinstance(entry, dict):
+                continue
+            transaction_links = []
+            raw_transaction_links = entry.get("links")
+            if isinstance(raw_transaction_links, list):
+                for raw_link in raw_transaction_links[:10]:
+                    if not isinstance(raw_link, dict):
+                        continue
+                    mapped_links = {
+                        name: safe
+                        for name in ("filing", "insolvency_case")
+                        if isinstance((safe := _official_research_link(raw_link.get(name))), str)
+                    }
+                    if mapped_links:
+                        transaction_links.append(mapped_links)
+            transaction = {
+                "delivered_on": _profile_date(entry.get("delivered_on")),
+                "filing_type": _profile_text(entry.get("filing_type"), limit=100),
+                "insolvency_case_number": _profile_text(
+                    entry.get("insolvency_case_number"), limit=120
+                ),
+                "links": transaction_links,
+            }
+            if (
+                transaction["delivered_on"]
+                or transaction["filing_type"]
+                or transaction["insolvency_case_number"]
+                or transaction_links
+            ):
+                transactions.append(transaction)
+    corporate_entities_entitled = []
+    raw_persons_entitled = item.get("persons_entitled")
+    if isinstance(raw_persons_entitled, list):
+        for entry in raw_persons_entitled[:20]:
+            if not isinstance(entry, dict):
+                continue
+            name = charge_text(entry.get("name"), limit=300)
+            if name and is_explicit_legal_entity_name(name):
+                corporate_entities_entitled.append(
+                    {"name": name, "registry_role": "person-entitled"}
+                )
+    return {
+        "official_identifier": charge_id or str(charge_number),
+        "charge_id": charge_id,
+        "charge_number": charge_number,
+        "status": _profile_text(item.get("status"), limit=80),
+        "created_on": _profile_date(item.get("created_on")),
+        "acquired_on": _profile_date(item.get("acquired_on")),
+        "covering_instrument_date": _profile_date(item.get("covering_instrument_date")),
+        "delivered_on": _profile_date(item.get("delivered_on")),
+        "satisfied_on": _profile_date(item.get("satisfied_on")),
+        "resolved_on": _profile_date(item.get("resolved_on")),
+        "assets_ceased_released": _profile_text(item.get("assests_ceased_released"), limit=120),
+        "charge_code": _profile_text(item.get("charge_code"), limit=120),
+        "classification": classification,
+        "particulars": particulars,
+        "secured_details": secured_details,
+        "corporate_entities_entitled": corporate_entities_entitled,
+        "transactions": transactions,
+        "links": links,
+    }
+
+
+async def _companies_house_charges(
+    client: httpx.AsyncClient,
+    *,
+    authorization: str,
+    company_number: str,
+    max_requests: int,
+) -> tuple[dict[str, Any], list[UsageEvent]]:
+    endpoint = f"https://api.company-information.service.gov.uk/company/{company_number}/charges"
+    events: list[UsageEvent] = []
+    records: list[dict[str, Any]] = []
+    malformed_item_count = 0
+    total_count: int | None = None
+    status = "unavailable"
+    if max_requests > 0:
+        try:
+            payload, event = await _json_request(
+                client,
+                provider="companies_house",
+                operation="company_charges",
+                method="GET",
+                url=endpoint,
+                headers={"Authorization": authorization},
+            )
+            events.append(event)
+            raw_items = payload.get("items")
+            raw_total = payload.get("total_count")
+            if isinstance(raw_total, int) and raw_total >= 0:
+                total_count = raw_total
+            if isinstance(raw_items, list):
+                for raw_item in raw_items[:_CORPORATE_RECORD_MAX_ITEMS]:
+                    mapped = _charge_item(raw_item)
+                    if mapped is None:
+                        malformed_item_count += 1
+                    else:
+                        records.append(mapped)
+                status = "complete"
+                # This endpoint is a single-page capture. A missing or mismatched
+                # provider total cannot establish that the returned list is complete.
+                if (
+                    len(raw_items) > _CORPORATE_RECORD_MAX_ITEMS
+                    or total_count is None
+                    or total_count != len(raw_items)
+                ):
+                    status = "incomplete"
+                if malformed_item_count:
+                    status = "incomplete"
+                if status == "complete" and not records:
+                    status = "confirmed_empty" if total_count == 0 else "incomplete"
+        except ResearchExecutionError as exc:
+            events.extend(exc.usage_events)
+            status = "unavailable"
+    else:
+        status = "incomplete"
+    return (
+        {
+            "status": status,
+            "items": records,
+            "retrieval": {
+                "source_url": endpoint,
+                "retrieved_at": datetime.now(UTC).isoformat(),
+                "pages": len(events),
+                "item_count": len(records),
+                "total_count": total_count,
+                "malformed_item_count": malformed_item_count,
+                "max_requests": min(1, max_requests),
+            },
+        },
+        events,
+    )
+
+
+def _insolvency_case(item: Any) -> dict[str, Any] | None:
+    if not isinstance(item, dict):
+        return None
+    dates = []
+    raw_dates = item.get("dates")
+    if isinstance(raw_dates, list):
+        for entry in raw_dates[:30]:
+            if not isinstance(entry, dict):
+                continue
+            case_date = _profile_date(entry.get("date"))
+            date_type = _profile_text(entry.get("type"), limit=100)
+            if case_date or date_type:
+                dates.append({"date": case_date, "type": date_type})
+    notes_raw = item.get("notes")
+    notes = (
+        [_profile_text(note, limit=300) for note in notes_raw[:20] if isinstance(note, str)]
+        if isinstance(notes_raw, list)
+        else []
+    )
+    raw_links = item.get("links")
+    charge_link = (
+        _official_research_link(raw_links.get("charge")) if isinstance(raw_links, dict) else None
+    )
+    case_number = _profile_text(item.get("number"), limit=120)
+    case_type = _profile_text(item.get("type"), limit=120)
+    if not case_number and not case_type and not dates:
+        return None
+    return {
+        "case_number": case_number,
+        "type": case_type,
+        "dates": dates,
+        "notes": [note for note in notes if note],
+        "links": {"charge": charge_link} if charge_link else {},
+    }
+
+
+async def _companies_house_insolvency(
+    client: httpx.AsyncClient,
+    *,
+    authorization: str,
+    company_number: str,
+    max_requests: int,
+) -> tuple[dict[str, Any], list[UsageEvent]]:
+    endpoint = f"https://api.company-information.service.gov.uk/company/{company_number}/insolvency"
+    events: list[UsageEvent] = []
+    cases: list[dict[str, Any]] = []
+    malformed_item_count = 0
+    company_status: str | None = None
+    status = "unavailable"
+    if max_requests > 0:
+        try:
+            payload, event = await _json_request(
+                client,
+                provider="companies_house",
+                operation="company_insolvency",
+                method="GET",
+                url=endpoint,
+                headers={"Authorization": authorization},
+            )
+            events.append(event)
+            raw_cases = payload.get("cases")
+            company_status = _profile_text(payload.get("status"), limit=120)
+            if isinstance(raw_cases, list):
+                for raw_case in raw_cases[:_CORPORATE_RECORD_MAX_ITEMS]:
+                    mapped = _insolvency_case(raw_case)
+                    if mapped is None:
+                        malformed_item_count += 1
+                    else:
+                        cases.append(mapped)
+                status = (
+                    "incomplete"
+                    if len(raw_cases) > _CORPORATE_RECORD_MAX_ITEMS or malformed_item_count
+                    else "complete"
+                )
+                if status == "complete" and not cases:
+                    status = "confirmed_empty"
+        except ResearchExecutionError as exc:
+            events.extend(exc.usage_events)
+            status = "unavailable"
+    else:
+        status = "incomplete"
+    return (
+        {
+            "status": status,
+            "company_status": company_status,
+            "items": cases,
+            "retrieval": {
+                "source_url": endpoint,
+                "retrieved_at": datetime.now(UTC).isoformat(),
+                "pages": len(events),
+                "item_count": len(cases),
+                "malformed_item_count": malformed_item_count,
+                "max_requests": min(1, max_requests),
             },
         },
         events,
@@ -611,7 +1097,7 @@ def _deterministic_registry_findings(
         value = company.get(field_name)
         if not isinstance(value, str) or not value.strip():
             continue
-        quote = f'{json.dumps(field_name)}: {json.dumps(value, ensure_ascii=False)}'
+        quote = f"{json.dumps(field_name)}: {json.dumps(value, ensure_ascii=False)}"
         if not _quote_is_verbatim(quote, registry_source.excerpt):
             continue
         results.append(
@@ -620,7 +1106,10 @@ def _deterministic_registry_findings(
                 "category": category,
                 "verification_state": "supported",
                 "confidence": None,
-                "reasoning": "Mapped from the selected official registry profile; verify against the current registry record.",
+                "reasoning": (
+                    "Mapped from the selected official registry profile; verify against the "
+                    "current registry record."
+                ),
                 "source_indexes": [0],
                 "quote_hashes": {0: hashlib.sha256(quote.encode("utf-8")).hexdigest()},
             }
@@ -875,6 +1364,30 @@ async def _registry_research(
             )
             events.extend(officer_events)
             events.extend(psc_events)
+            corporate_requests_remaining = _CORPORATE_RECORD_MAX_REQUESTS
+            filings, filing_events = await _companies_house_filing_history(
+                client,
+                authorization=authorization,
+                company_number=company_number,
+                max_requests=corporate_requests_remaining,
+            )
+            corporate_requests_remaining -= len(filing_events)
+            charges, charge_events = await _companies_house_charges(
+                client,
+                authorization=authorization,
+                company_number=company_number,
+                max_requests=corporate_requests_remaining,
+            )
+            corporate_requests_remaining -= len(charge_events)
+            insolvency, insolvency_events = await _companies_house_insolvency(
+                client,
+                authorization=authorization,
+                company_number=company_number,
+                max_requests=corporate_requests_remaining,
+            )
+            events.extend(filing_events)
+            events.extend(charge_events)
+            events.extend(insolvency_events)
             registry_profile = {
                 "data": {
                     "company_status": company["status"],
@@ -882,6 +1395,8 @@ async def _registry_research(
                     "incorporation_date": _profile_date(profile.get("date_of_creation")),
                     **profile_details,
                     "governance": {"officers": officers, "significant_control": psc},
+                    "filings": filings,
+                    "risk": {"charges": charges, "insolvency": insolvency},
                 },
                 "source": {
                     "provider": "Companies House",
@@ -1165,7 +1680,10 @@ def _is_error_page_excerpt(title: str, excerpt: str) -> bool:
     """Reject search snippets that are clearly error pages, not corporate evidence."""
     content = f"{title}\n{excerpt}".casefold()
     explicit_error_patterns = (
-        r"\b(?:company|business|organisation|organization|page|record)\s+(?:was\s+|is\s+)?not found\b",
+        (
+            r"\b(?:company|business|organisation|organization|page|record)\s+"
+            r"(?:was\s+|is\s+)?not found\b"
+        ),
         r"\b(?:page|website|site|record)\s+(?:is\s+)?(?:currently\s+)?unavailable\b",
         r"\b404\s+(?:error|not found)\b",
         r"\bpage does not exist\b",
@@ -1182,17 +1700,17 @@ def _source_matches_company_identity(title: str, excerpt: str, company: dict[str
     legal_name = company.get("name")
     exact_name_match = (
         isinstance(legal_name, str)
-        and bool((normalized_name := _normal_name(legal_name)))
+        and bool(normalized_name := _normal_name(legal_name))
         and f" {normalized_name} " in f" {normalized_content} "
     )
 
     register_id = company.get("register_id")
     normalized_register_id = (
-        re.sub(r"[^A-Z0-9]", "", register_id.upper())
-        if isinstance(register_id, str)
-        else ""
+        re.sub(r"[^A-Z0-9]", "", register_id.upper()) if isinstance(register_id, str) else ""
     )
-    identifier_pattern = "[\\s./-]*".join(re.escape(character) for character in normalized_register_id)
+    identifier_pattern = "[\\s./-]*".join(
+        re.escape(character) for character in normalized_register_id
+    )
     exact_number_match = bool(normalized_register_id) and bool(
         re.search(
             rf"(?<![A-Z0-9]){identifier_pattern}(?![A-Z0-9])",

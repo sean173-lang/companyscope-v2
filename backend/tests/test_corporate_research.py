@@ -13,6 +13,10 @@ from pydantic import SecretStr, ValidationError
 from app.core.config import Settings
 from app.main import app
 from app.schemas.research import CorporateResearchRequest
+from app.services.charge_data import (
+    is_explicit_legal_entity_name,
+    redact_sensitive_financial_details,
+)
 from app.services.corporate_research import (
     EvidenceMaterial,
     ModelAnalysis,
@@ -20,9 +24,14 @@ from app.services.corporate_research import (
     ResearchExecutionError,
     UsageEvent,
     _analysis_schema,
+    _charge_item,
+    _companies_house_charges,
+    _companies_house_filing_history,
     _companies_house_governance_collection,
-    _governance_item,
+    _companies_house_insolvency,
     _finish_trace,
+    _governance_item,
+    _insolvency_case,
     _is_error_page_excerpt,
     _json_request,
     _match_companies_house_candidate,
@@ -118,7 +127,9 @@ def test_source_urls_preserve_safe_query_and_reject_embedded_credentials() -> No
     assert _safe_url("https://news.example/story?token=secret&company=01234567") == (
         "https://news.example/story?company=01234567"
     )
-    assert _safe_url("https://news.example/story#access_token=secret") == "https://news.example/story"
+    assert (
+        _safe_url("https://news.example/story#access_token=secret") == "https://news.example/story"
+    )
     assert _safe_url("https://user:password@news.example/story") is None
     assert _safe_url("javascript:alert(1)") is None
 
@@ -131,9 +142,7 @@ def test_third_party_source_requires_exact_company_identity() -> None:
         "Synthetic acquisition report.",
         company,
     )
-    assert _source_matches_company_identity(
-        "Company details", "Company number: 12345678", company
-    )
+    assert _source_matches_company_identity("Company details", "Company number: 12345678", company)
     assert not _source_matches_company_identity(
         "Tesco Atrato Depot Propco Limited", "Company number: 87654321", company
     )
@@ -284,6 +293,16 @@ def test_companies_house_auth_header_is_sent_on_search_and_profile(monkeypatch) 
             return {"items": [{"title": "Tesco PLC", "company_number": "00445790"}]}, event
         if operation in {"company_officers", "company_persons-with-significant-control"}:
             return {"items": [], "total_results": 0}, event
+        if operation == "company_filing_history":
+            return {
+                "items": [],
+                "total_count": 0,
+                "filing_history_status": "filing-history-available",
+            }, event
+        if operation == "company_charges":
+            return {"items": [], "total_count": 0}, event
+        if operation == "company_insolvency":
+            return {"cases": [], "status": "no-insolvency-information"}, event
         return {
             "company_name": "Tesco PLC",
             "company_status": "active",
@@ -297,7 +316,13 @@ def test_companies_house_auth_header_is_sent_on_search_and_profile(monkeypatch) 
 
     expected = "Basic c3ludGhldGljLWtleTo="
     assert [operation for operation, _, _ in calls] == [
-        "company_search", "company_profile", "company_officers", "company_persons-with-significant-control"
+        "company_search",
+        "company_profile",
+        "company_officers",
+        "company_persons-with-significant-control",
+        "company_filing_history",
+        "company_charges",
+        "company_insolvency",
     ]
     assert all(headers.get("Authorization") == expected for _, headers, _ in calls)
     assert calls[0][2] == {"q": "Tesco PLC", "items_per_page": "20"}
@@ -306,7 +331,19 @@ def test_companies_house_auth_header_is_sent_on_search_and_profile(monkeypatch) 
 def test_companies_house_research_uses_explicit_registration_number(monkeypatch) -> None:
     async def fake_json_request(_client, *, operation, url, **_kwargs):
         if operation != "company_profile":
-            return {"items": [], "total_results": 0}, UsageEvent("companies_house", operation, True, 1)
+            if operation == "company_filing_history":
+                payload = {
+                    "items": [],
+                    "total_count": 0,
+                    "filing_history_status": "filing-history-available",
+                }
+            elif operation == "company_charges":
+                payload = {"items": [], "total_count": 0}
+            elif operation == "company_insolvency":
+                payload = {"cases": [], "status": "no-insolvency-information"}
+            else:
+                payload = {"items": [], "total_results": 0}
+            return payload, UsageEvent("companies_house", operation, True, 1)
         assert url.endswith("/company/01471587")
         return {
             "company_name": "VODAFONE LIMITED",
@@ -326,7 +363,12 @@ def test_companies_house_research_uses_explicit_registration_number(monkeypatch)
     assert company["name"] == "VODAFONE LIMITED"
     assert company["register_id"] == "01471587"
     assert [event.operation for event in events] == [
-        "company_profile", "company_officers", "company_persons-with-significant-control"
+        "company_profile",
+        "company_officers",
+        "company_persons-with-significant-control",
+        "company_filing_history",
+        "company_charges",
+        "company_insolvency",
     ]
     assert registry_profile["source"]["provider"] == "Companies House"
     assert registry_profile["data"]["sic_codes"] == []
@@ -340,7 +382,19 @@ def test_companies_house_profile_mapping_captures_fields_and_governance_calls(
     async def fake_json_request(_client, *, operation, url, **_kwargs):
         calls.append((operation, url))
         if operation != "company_profile":
-            return {"items": [], "total_results": 0}, UsageEvent("companies_house", operation, True, 1)
+            if operation == "company_filing_history":
+                payload = {
+                    "items": [],
+                    "total_count": 0,
+                    "filing_history_status": "filing-history-available",
+                }
+            elif operation == "company_charges":
+                payload = {"items": [], "total_count": 0}
+            elif operation == "company_insolvency":
+                payload = {"cases": [], "status": "no-insolvency-information"}
+            else:
+                payload = {"items": [], "total_results": 0}
+            return payload, UsageEvent("companies_house", operation, True, 1)
         return {
             "company_name": "SYNTHETIC EXAMPLE LIMITED",
             "company_number": "01234567",
@@ -355,7 +409,11 @@ def test_companies_house_profile_mapping_captures_fields_and_governance_calls(
             },
             "sic_codes": ["62020", 42, None, "63110"],
             "previous_company_names": [
-                {"name": "OLD SYNTHETIC NAME LIMITED", "effective_from": "1999-01-01", "ceased_on": "2001-02-02"},
+                {
+                    "name": "OLD SYNTHETIC NAME LIMITED",
+                    "effective_from": "1999-01-01",
+                    "ceased_on": "2001-02-02",
+                },
                 {"unexpected": "ignored"},
             ],
             "accounts": {
@@ -388,13 +446,35 @@ def test_companies_house_profile_mapping_captures_fields_and_governance_calls(
 
     assert calls == [
         ("company_profile", "https://api.company-information.service.gov.uk/company/01234567"),
-        ("company_officers", "https://api.company-information.service.gov.uk/company/01234567/officers"),
-        ("company_persons-with-significant-control", "https://api.company-information.service.gov.uk/company/01234567/persons-with-significant-control"),
+        (
+            "company_officers",
+            "https://api.company-information.service.gov.uk/company/01234567/officers",
+        ),
+        (
+            "company_persons-with-significant-control",
+            "https://api.company-information.service.gov.uk/company/01234567/persons-with-significant-control",
+        ),
+        (
+            "company_filing_history",
+            "https://api.company-information.service.gov.uk/company/01234567/filing-history",
+        ),
+        (
+            "company_charges",
+            "https://api.company-information.service.gov.uk/company/01234567/charges",
+        ),
+        (
+            "company_insolvency",
+            "https://api.company-information.service.gov.uk/company/01234567/insolvency",
+        ),
     ]
-    assert len(events) == 3
+    assert len(events) == 6
     assert company["name"] == "SYNTHETIC EXAMPLE LIMITED"
     assert registry_source.canonical_url.endswith("/company/01234567")
-    assert {key: value for key, value in registry_profile["data"].items() if key != "governance"} == {
+    assert {
+        key: value
+        for key, value in registry_profile["data"].items()
+        if key not in {"governance", "filings", "risk"}
+    } == {
         "company_status": "active",
         "legal_form": "ltd",
         "incorporation_date": "2001-02-03",
@@ -437,16 +517,35 @@ def test_companies_house_profile_mapping_captures_fields_and_governance_calls(
         },
     }
     assert registry_profile["data"]["governance"]["officers"]["status"] == "confirmed_empty"
-    assert registry_profile["data"]["governance"]["significant_control"]["status"] == "confirmed_empty"
+    assert (
+        registry_profile["data"]["governance"]["significant_control"]["status"] == "confirmed_empty"
+    )
+    assert registry_profile["data"]["filings"]["status"] == "confirmed_empty"
+    assert registry_profile["data"]["risk"]["charges"]["status"] == "confirmed_empty"
+    assert registry_profile["data"]["risk"]["insolvency"]["status"] == "confirmed_empty"
     assert registry_profile["source"]["provider"] == "Companies House"
     assert registry_profile["source"]["canonical_url"] == registry_source.canonical_url
     assert datetime.fromisoformat(registry_profile["source"]["retrieved_at"]) is not None
 
 
-def test_companies_house_profile_mapping_handles_missing_null_and_malformed_fields(monkeypatch) -> None:
+def test_companies_house_profile_mapping_handles_missing_null_and_malformed_fields(
+    monkeypatch,
+) -> None:
     async def fake_json_request(_client, *, operation, **_kwargs):
         if operation != "company_profile":
-            return {"items": [], "total_results": 0}, UsageEvent("companies_house", operation, True, 1)
+            if operation == "company_filing_history":
+                payload = {
+                    "items": [],
+                    "total_count": 0,
+                    "filing_history_status": "filing-history-available",
+                }
+            elif operation == "company_charges":
+                payload = {"items": [], "total_count": 0}
+            elif operation == "company_insolvency":
+                payload = {"cases": [], "status": "no-insolvency-information"}
+            else:
+                payload = {"items": [], "total_results": 0}
+            return payload, UsageEvent("companies_house", operation, True, 1)
         return {
             "company_number": "01234567",
             "company_name": None,
@@ -468,7 +567,7 @@ def test_companies_house_profile_mapping_handles_missing_null_and_malformed_fiel
     )
 
     assert company["name"] == "SYNTHETIC EXAMPLE LIMITED"
-    assert len(events) == 3
+    assert len(events) == 6
     assert registry_profile["data"]["company_status"] is None
     assert registry_profile["data"]["legal_form"] is None
     assert registry_profile["data"]["incorporation_date"] is None
@@ -480,7 +579,9 @@ def test_companies_house_profile_mapping_handles_missing_null_and_malformed_fiel
     assert registry_profile["data"]["links"] == {}
 
 
-def test_governance_retrieval_paginates_with_bounded_requests_and_minimizes_personal_data(monkeypatch) -> None:
+def test_governance_retrieval_paginates_with_bounded_requests_and_minimizes_personal_data(
+    monkeypatch,
+) -> None:
     calls = []
 
     async def fake_json_request(_client, *, operation, params, **_kwargs):
@@ -495,25 +596,40 @@ def test_governance_retrieval_paginates_with_bounded_requests_and_minimizes_pers
                     "resigned_on": None,
                     "date_of_birth": {"month": 1, "year": 1970},
                     "address": {"postal_code": "SENSITIVE"},
-                    "links": {"self": "/company/01234567/officers/abc", "officer.appointments": "/officers/abc/appointments"},
+                    "links": {
+                        "self": "/company/01234567/officers/abc",
+                        "officer.appointments": "/officers/abc/appointments",
+                    },
                 }
             ]
         else:
             items = []
-        return {"items": items, "total_results": len(items)}, UsageEvent("companies_house", operation, True, 1)
+        return {"items": items, "total_results": len(items)}, UsageEvent(
+            "companies_house", operation, True, 1
+        )
 
     monkeypatch.setattr("app.services.corporate_research._json_request", fake_json_request)
-    result, events = asyncio.run(_companies_house_governance_collection(
-        None, authorization="Basic synthetic", company_number="01234567", collection="officers"
-    ))
+    result, events = asyncio.run(
+        _companies_house_governance_collection(
+            None, authorization="Basic synthetic", company_number="01234567", collection="officers"
+        )
+    )
 
     assert result["status"] == "complete"
-    assert result["items"] == [{
-        "name": "Synthetic Officer", "role": "director", "appointed_on": "2021-03-04",
-        "resigned_on": None, "status": "current", "official_identifier": "abc", "links": {
-            "self": "/company/01234567/officers/abc", "officer.appointments": "/officers/abc/appointments"
+    assert result["items"] == [
+        {
+            "name": "Synthetic Officer",
+            "role": "director",
+            "appointed_on": "2021-03-04",
+            "resigned_on": None,
+            "status": "current",
+            "official_identifier": "abc",
+            "links": {
+                "self": "/company/01234567/officers/abc",
+                "officer.appointments": "/officers/abc/appointments",
+            },
         }
-    }]
+    ]
     assert "date_of_birth" not in result["items"][0] and "address" not in result["items"][0]
     assert len(calls) == len(events) == 1
     assert calls[0][1] == {"items_per_page": "100", "start_index": "0"}
@@ -525,13 +641,19 @@ def test_governance_collection_caps_pages_and_reports_incomplete_retrieval(monke
     async def fake_json_request(_client, *, operation, params, **_kwargs):
         calls.append(int(params["start_index"]))
         start = int(params["start_index"])
-        items = [{"name": f"Officer {start + index}", "officer_role": "director"} for index in range(100)]
-        return {"items": items, "total_results": 400}, UsageEvent("companies_house", operation, True, 1)
+        items = [
+            {"name": f"Officer {start + index}", "officer_role": "director"} for index in range(100)
+        ]
+        return {"items": items, "total_results": 400}, UsageEvent(
+            "companies_house", operation, True, 1
+        )
 
     monkeypatch.setattr("app.services.corporate_research._json_request", fake_json_request)
-    result, events = asyncio.run(_companies_house_governance_collection(
-        None, authorization="Basic synthetic", company_number="01234567", collection="officers"
-    ))
+    result, events = asyncio.run(
+        _companies_house_governance_collection(
+            None, authorization="Basic synthetic", company_number="01234567", collection="officers"
+        )
+    )
 
     assert calls == [0, 100, 200]
     assert result["status"] == "incomplete"
@@ -540,20 +662,31 @@ def test_governance_collection_caps_pages_and_reports_incomplete_retrieval(monke
     assert len(events) == 3
 
 
-def test_governance_collection_preserves_partial_data_when_later_page_is_rate_limited(monkeypatch) -> None:
+def test_governance_collection_preserves_partial_data_when_later_page_is_rate_limited(
+    monkeypatch,
+) -> None:
     calls = 0
 
     async def fake_json_request(_client, *, operation, **_kwargs):
         nonlocal calls
         calls += 1
         if calls == 1:
-            return {"items": [{"name": "Synthetic Director", "officer_role": "director"}], "total_results": 101}, UsageEvent("companies_house", operation, True, 1)
-        raise ResearchExecutionError(429, "rate_limited", [UsageEvent("companies_house", operation, False, 1, error_code="rate_limited")])
+            return {
+                "items": [{"name": "Synthetic Director", "officer_role": "director"}],
+                "total_results": 101,
+            }, UsageEvent("companies_house", operation, True, 1)
+        raise ResearchExecutionError(
+            429,
+            "rate_limited",
+            [UsageEvent("companies_house", operation, False, 1, error_code="rate_limited")],
+        )
 
     monkeypatch.setattr("app.services.corporate_research._json_request", fake_json_request)
-    result, events = asyncio.run(_companies_house_governance_collection(
-        None, authorization="Basic synthetic", company_number="01234567", collection="officers"
-    ))
+    result, events = asyncio.run(
+        _companies_house_governance_collection(
+            None, authorization="Basic synthetic", company_number="01234567", collection="officers"
+        )
+    )
 
     assert result["status"] == "incomplete"
     assert len(result["items"]) == 1
@@ -562,15 +695,18 @@ def test_governance_collection_preserves_partial_data_when_later_page_is_rate_li
 
 
 def test_psc_records_capture_control_statements_and_omit_address_and_birth_data() -> None:
-    mapped = _governance_item({
-        "kind": "persons-with-significant-control-statement",
-        "statement": "no-individual-or-entity-with-significant-control",
-        "notified_on": "2024-04-05",
-        "ceased_on": None,
-        "date_of_birth": {"month": 4, "year": 1970},
-        "address": {"postal_code": "SENSITIVE"},
-        "links": {"self": "/company/01234567/persons-with-significant-control-statements/xyz"},
-    }, "persons-with-significant-control")
+    mapped = _governance_item(
+        {
+            "kind": "persons-with-significant-control-statement",
+            "statement": "no-individual-or-entity-with-significant-control",
+            "notified_on": "2024-04-05",
+            "ceased_on": None,
+            "date_of_birth": {"month": 4, "year": 1970},
+            "address": {"postal_code": "SENSITIVE"},
+            "links": {"self": "/company/01234567/persons-with-significant-control-statements/xyz"},
+        },
+        "persons-with-significant-control",
+    )
 
     assert mapped == {
         "name": "No individual or entity with significant control has been identified",
@@ -586,14 +722,18 @@ def test_psc_records_capture_control_statements_and_omit_address_and_birth_data(
     }
 
 
-def test_governance_malformed_collection_is_unavailable_and_not_confirmed_empty(monkeypatch) -> None:
+def test_governance_malformed_collection_is_unavailable_and_not_confirmed_empty(
+    monkeypatch,
+) -> None:
     async def fake_json_request(_client, *, operation, **_kwargs):
         return {"items": "unexpected"}, UsageEvent("companies_house", operation, True, 1)
 
     monkeypatch.setattr("app.services.corporate_research._json_request", fake_json_request)
-    result, events = asyncio.run(_companies_house_governance_collection(
-        None, authorization="Basic synthetic", company_number="01234567", collection="officers"
-    ))
+    result, events = asyncio.run(
+        _companies_house_governance_collection(
+            None, authorization="Basic synthetic", company_number="01234567", collection="officers"
+        )
+    )
 
     assert result["status"] == "unavailable"
     assert result["items"] == []
@@ -612,6 +752,29 @@ def test_registry_governance_request_budget_is_six_across_both_endpoints(monkeyp
                 "type": "ltd",
                 "date_of_creation": "2001-02-03",
             }, UsageEvent("companies_house", operation, True, 1)
+        if operation == "company_filing_history":
+            start = int(params["start_index"])
+            items = [
+                {
+                    "date": "2025-01-01",
+                    "category": "accounts",
+                    "transaction_id": f"filing-{start + index}",
+                }
+                for index in range(100)
+            ]
+            return {
+                "items": items,
+                "total_count": 1000,
+                "filing_history_status": "filing-history-available",
+            }, UsageEvent("companies_house", operation, True, 1)
+        if operation == "company_charges":
+            return {"items": [], "total_count": 0}, UsageEvent(
+                "companies_house", operation, True, 1
+            )
+        if operation == "company_insolvency":
+            return {"cases": [], "status": "no-insolvency-information"}, UsageEvent(
+                "companies_house", operation, True, 1
+            )
         assert operation in {
             "company_officers",
             "company_persons-with-significant-control",
@@ -619,7 +782,10 @@ def test_registry_governance_request_budget_is_six_across_both_endpoints(monkeyp
         calls.append((operation, int(params["start_index"])))
         if operation == "company_officers":
             items = [
-                {"name": f"Synthetic Officer {int(params['start_index']) + index}", "officer_role": "director"}
+                {
+                    "name": f"Synthetic Officer {int(params['start_index']) + index}",
+                    "officer_role": "director",
+                }
                 for index in range(100)
             ]
         else:
@@ -630,24 +796,349 @@ def test_registry_governance_request_budget_is_six_across_both_endpoints(monkeyp
                 }
                 for index in range(100)
             ]
-        return {"items": items, "total_results": 400}, UsageEvent("companies_house", operation, True, 1)
+        return {"items": items, "total_results": 400}, UsageEvent(
+            "companies_house", operation, True, 1
+        )
 
     monkeypatch.setattr("app.services.corporate_research._json_request", fake_json_request)
     settings = Settings(_env_file=None, companies_house_api_key=SecretStr("synthetic-key"))
     _company, _source, events, _profile = asyncio.run(
-        _registry_research(
-            "Synthetic Example Limited", "GB", settings, company_number="01234567"
-        )
+        _registry_research("Synthetic Example Limited", "GB", settings, company_number="01234567")
     )
 
-    governance_events = [event for event in events if event.operation.startswith("company_") and event.operation != "company_profile"]
+    governance_events = [
+        event
+        for event in events
+        if event.operation in {"company_officers", "company_persons-with-significant-control"}
+    ]
+    corporate_events = [
+        event
+        for event in events
+        if event.operation in {"company_filing_history", "company_charges", "company_insolvency"}
+    ]
     assert len(governance_events) == len(calls) == 6
+    assert len(corporate_events) == 6
+    assert [event.operation for event in corporate_events].count("company_filing_history") == 4
+    assert [event.operation for event in corporate_events].count("company_charges") == 1
+    assert [event.operation for event in corporate_events].count("company_insolvency") == 1
     assert calls == [
-        ("company_officers", 0), ("company_officers", 100), ("company_officers", 200),
+        ("company_officers", 0),
+        ("company_officers", 100),
+        ("company_officers", 200),
         ("company_persons-with-significant-control", 0),
         ("company_persons-with-significant-control", 100),
         ("company_persons-with-significant-control", 200),
     ]
+
+
+def test_filing_history_paginates_and_keeps_only_official_metadata_links(monkeypatch) -> None:
+    calls = []
+
+    async def fake_json_request(_client, *, operation, params, **_kwargs):
+        assert operation == "company_filing_history"
+        start = int(params["start_index"])
+        calls.append(params.copy())
+        items = [
+            {
+                "date": "2025-01-02",
+                "category": "accounts",
+                "description": f"Synthetic accounts filing {start + index}",
+                "transaction_id": f"tx-{start + index}",
+                "type": "AA",
+                "subcategory": "full",
+                "links": {
+                    "self": f"/company/01234567/filing-history/tx-{start + index}",
+                    "document_metadata": (
+                        "https://document-api.company-information.service.gov.uk/document/"
+                        f"doc-{start + index}"
+                    ),
+                    "unsafe": "https://attacker.example/collect",
+                },
+            }
+            for index in range(100 if start == 0 else 50)
+        ]
+        return {
+            "items": items,
+            "total_count": 150,
+            "filing_history_status": "filing-history-available",
+        }, UsageEvent("companies_house", operation, True, 1)
+
+    monkeypatch.setattr("app.services.corporate_research._json_request", fake_json_request)
+    result, events = asyncio.run(
+        _companies_house_filing_history(
+            None, authorization="Basic synthetic", company_number="01234567", max_requests=4
+        )
+    )
+
+    assert result["status"] == "complete"
+    assert result["retrieval"]["total_count"] == 150
+    assert result["retrieval"]["pages"] == 2
+    assert len(result["items"]) == 150
+    assert result["items"][0]["links"] == {
+        "self": "/company/01234567/filing-history/tx-0",
+        "document_metadata": "https://document-api.company-information.service.gov.uk/document/doc-0",
+    }
+    assert calls == [
+        {"items_per_page": "100", "start_index": "0"},
+        {"items_per_page": "100", "start_index": "100"},
+    ]
+    assert len(events) == 2
+
+
+def test_filing_history_rate_limit_preserves_partial_records_and_accounts_failure(
+    monkeypatch,
+) -> None:
+    calls = 0
+
+    async def fake_json_request(_client, *, operation, **_kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return {
+                "items": [{"date": "2025-01-02", "transaction_id": "tx-1", "category": "accounts"}],
+                "total_count": 101,
+                "filing_history_status": "filing-history-available",
+            }, UsageEvent("companies_house", operation, True, 1)
+        raise ResearchExecutionError(
+            429,
+            "rate_limited",
+            [UsageEvent("companies_house", operation, False, 1, error_code="rate_limited")],
+        )
+
+    monkeypatch.setattr("app.services.corporate_research._json_request", fake_json_request)
+    result, events = asyncio.run(
+        _companies_house_filing_history(
+            None, authorization="Basic synthetic", company_number="01234567", max_requests=4
+        )
+    )
+
+    assert result["status"] == "incomplete"
+    assert [item["transaction_id"] for item in result["items"]] == ["tx-1"]
+    assert [event.succeeded for event in events] == [True, False]
+
+
+def test_charges_and_insolvency_normalize_register_records_without_practitioner_addresses() -> None:
+    charge = _charge_item(
+        {
+            "id": "charge-abc",
+            "charge_number": 4,
+            "status": "outstanding",
+            "created_on": "2024-02-03",
+            "delivered_on": "2024-02-05",
+            "satisfied_on": None,
+            "assests_ceased_released": None,
+            "classification": [{"type": "nature-of-charge", "description": "Fixed charge"}],
+            "particulars": [
+                {
+                    "type": "charged-property-description",
+                    "description": "Synthetic business assets",
+                    "contains_fixed_charge": True,
+                }
+            ],
+            "secured_details": [
+                {
+                    "type": "obligations-secured",
+                    "description": "Synthetic secured obligations",
+                }
+            ],
+            "transactions": [
+                {
+                    "delivered_on": "2024-02-05",
+                    "filing_type": "MR04",
+                    "insolvency_case_number": "case-4",
+                    "links": [
+                        {
+                            "filing": "/company/01234567/filing-history/tx-4",
+                            "insolvency_case": "/company/01234567/insolvency/case-4",
+                        }
+                    ],
+                }
+            ],
+            "persons_entitled": [{"name": "Unnecessary Person Detail"}],
+            "links": [{"self": "/company/01234567/charges/charge-abc"}],
+        }
+    )
+    case = _insolvency_case(
+        {
+            "number": "case-1",
+            "type": "in-administration",
+            "dates": [{"date": "2025-03-04", "type": "administration-started-on"}],
+            "notes": ["Synthetic case note"],
+            "practitioners": [
+                {"name": "Unnecessary Practitioner", "address": [{"postal_code": "SENSITIVE"}]}
+            ],
+            "links": {"charge": "/company/01234567/charges/charge-abc"},
+        }
+    )
+
+    assert charge is not None and charge["status"] == "outstanding"
+    assert charge["created_on"] == "2024-02-03"
+    assert charge["particulars"] == [
+        {
+            "type": "charged-property-description",
+            "description": "Synthetic business assets",
+            "contains_fixed_charge": True,
+        }
+    ]
+    assert charge["secured_details"] == [
+        {
+            "type": "obligations-secured",
+            "description": "Synthetic secured obligations",
+        }
+    ]
+    assert charge["transactions"][0]["links"] == [
+        {
+            "filing": "/company/01234567/filing-history/tx-4",
+            "insolvency_case": "/company/01234567/insolvency/case-4",
+        }
+    ]
+    assert "persons_entitled" not in charge
+    assert charge["corporate_entities_entitled"] == []
+    assert case == {
+        "case_number": "case-1",
+        "type": "in-administration",
+        "dates": [{"date": "2025-03-04", "type": "administration-started-on"}],
+        "notes": ["Synthetic case note"],
+        "links": {"charge": "/company/01234567/charges/charge-abc"},
+    }
+
+
+def test_charge_normalization_keeps_explicit_corporate_persons_entitled_and_redacts_financial_ids():
+    charge = _charge_item(
+        {
+            "id": "charge-sensitive",
+            "charge_number": 7,
+            "persons_entitled": [
+                {"name": "Example Trustee Limited"},
+                {"name": "Individual Name"},
+            ],
+            "particulars": [
+                {
+                    "type": "brief-description",
+                    "description": (
+                        "Security over assets; sort code 12-34-56 and account number 123456789012"
+                    ),
+                }
+            ],
+            "secured_details": [
+                {
+                    "type": "obligations-secured",
+                    "description": "IBAN GB29NWBK60161331926819 secures obligations",
+                }
+            ],
+        }
+    )
+
+    assert charge is not None
+    assert charge["corporate_entities_entitled"] == [
+        {"name": "Example Trustee Limited", "registry_role": "person-entitled"}
+    ]
+    assert "12-34-56" not in charge["particulars"][0]["description"]
+    assert "123456789012" not in charge["particulars"][0]["description"]
+    assert "GB29NWBK60161331926819" not in charge["secured_details"][0]["description"]
+    assert "[REDACTED]" in charge["particulars"][0]["description"]
+    assert is_explicit_legal_entity_name("Example Trustee Limited")
+    assert not is_explicit_legal_entity_name("Individual Name")
+
+
+def test_financial_detail_redaction_is_recursive_and_labelled() -> None:
+    value = {"description": ["Sort code: 12 34 56", {"text": "Bank account no. 123456789"}]}
+    redacted = redact_sensitive_financial_details(value)
+    assert "123456789" not in str(redacted)
+    assert "12 34 56" not in str(redacted)
+
+
+def test_unavailable_charge_and_insolvency_requests_are_distinguished_and_accounted(
+    monkeypatch,
+) -> None:
+    async def fake_json_request(_client, *, operation, **_kwargs):
+        raise ResearchExecutionError(
+            502,
+            "provider_unavailable",
+            [UsageEvent("companies_house", operation, False, 1, error_code="provider_unavailable")],
+        )
+
+    monkeypatch.setattr("app.services.corporate_research._json_request", fake_json_request)
+    charges, charge_events = asyncio.run(
+        _companies_house_charges(
+            None, authorization="Basic synthetic", company_number="01234567", max_requests=1
+        )
+    )
+    insolvency, insolvency_events = asyncio.run(
+        _companies_house_insolvency(
+            None, authorization="Basic synthetic", company_number="01234567", max_requests=1
+        )
+    )
+
+    assert charges["status"] == insolvency["status"] == "unavailable"
+    assert [event.operation for event in [*charge_events, *insolvency_events]] == [
+        "company_charges",
+        "company_insolvency",
+    ]
+
+
+def test_missing_registry_record_fields_are_unavailable_not_confirmed_empty(monkeypatch) -> None:
+    async def missing_payload(client, *, provider, operation, method, url, headers, params=None):
+        payload = {}  # A successful HTTP response without the collection is not proof of emptiness.
+        return payload, UsageEvent("companies_house", operation, True, 1)
+
+    monkeypatch.setattr("app.services.corporate_research._json_request", missing_payload)
+    client = httpx.AsyncClient()
+    try:
+        filings, filing_events = asyncio.run(
+            _companies_house_filing_history(
+                client, authorization="Basic test", company_number="01234567", max_requests=6
+            )
+        )
+        charges, charge_events = asyncio.run(
+            _companies_house_charges(
+                client, authorization="Basic test", company_number="01234567", max_requests=1
+            )
+        )
+        insolvency, insolvency_events = asyncio.run(
+            _companies_house_insolvency(
+                client, authorization="Basic test", company_number="01234567", max_requests=1
+            )
+        )
+    finally:
+        asyncio.run(client.aclose())
+
+    assert filings["status"] == "unavailable"
+    assert charges["status"] == "unavailable"
+    assert insolvency["status"] == "unavailable"
+    assert [event.operation for event in [*filing_events, *charge_events, *insolvency_events]] == [
+        "company_filing_history",
+        "company_charges",
+        "company_insolvency",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("items", "total_count", "expected_status"),
+    [
+        ([{"id": "charge-1", "charge_number": 1, "status": "outstanding"}], 2, "incomplete"),
+        ([{"id": "charge-1", "charge_number": 1, "status": "outstanding"}], None, "incomplete"),
+        ([{"id": "charge-1", "charge_number": 1, "status": "outstanding"}], 1, "complete"),
+    ],
+)
+def test_single_page_charges_capture_requires_a_matching_provider_total(
+    monkeypatch, items, total_count, expected_status
+) -> None:
+    async def fake_json_request(_client, *, operation, **_kwargs):
+        assert operation == "company_charges"
+        event = UsageEvent("companies_house", operation, True, 1)
+        return {"items": items, "total_count": total_count}, event
+
+    monkeypatch.setattr("app.services.corporate_research._json_request", fake_json_request)
+    result, events = asyncio.run(
+        _companies_house_charges(
+            None, authorization="Basic synthetic", company_number="01234567", max_requests=1
+        )
+    )
+
+    assert result["status"] == expected_status
+    assert result["retrieval"]["item_count"] == len(items)
+    assert len(events) == 1
 
 
 def test_companies_house_research_stops_on_ambiguous_name(monkeypatch) -> None:

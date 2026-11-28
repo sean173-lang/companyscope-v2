@@ -13,6 +13,7 @@ export type CompanyListItem = {
 
 export type CompanyProfile = CompanyListItem & {
   registered_address: Record<string, unknown> | null
+  insolvency_request_failure?: { provider: string; operation: string; error_code: string | null; created_at: string } | null
   snapshots: { id: string; version: number; captured_at: string; data: Record<string, unknown> }[]
   research_runs: { id: string; status: string; trigger: string; started_at: string; finished_at: string | null; error_code: string | null }[]
   sources: { id: string; research_run_id: string | null; canonical_url: string; title: string | null; publisher: string | null; source_type: string; retrieved_at: string; published_at: string | null; content_sha256: string | null; availability_status: 'accessible_at_retrieval' | 'unavailable' | 'unchecked' }[]

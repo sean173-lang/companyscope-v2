@@ -6,12 +6,14 @@ const EvidenceGraph = lazy(() => import('./EvidenceGraph'))
 
 type Snapshot = CompanyProfile['snapshots'][number]
 type RecordMap = Record<string, unknown>
-type ProfileTab = 'overview' | 'governance' | 'evidence' | 'history'
+type ProfileTab = 'overview' | 'governance' | 'filings' | 'risk' | 'evidence' | 'history'
 type TimelineEntry = { id: string; date: string; label: string; detail: string; kind: 'snapshot' | 'report' | 'change'; content: unknown }
 
 const tabs: { id: ProfileTab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'governance', label: 'Governance', icon: Users },
+  { id: 'filings', label: 'Filings', icon: FileText },
+  { id: 'risk', label: 'Risk', icon: ShieldAlert },
   { id: 'evidence', label: 'Evidence', icon: Network },
   { id: 'history', label: 'History', icon: History },
 ]
@@ -68,9 +70,130 @@ function governanceDate(value: unknown) {
   return typeof value === 'string' && value ? value : 'Not reported'
 }
 
+function formatCount(value: number) {
+  return new Intl.NumberFormat('en-GB').format(value)
+}
+
 function governanceCountLabel(collection: RecordMap | undefined, count: number) {
   if (!collection || collection.status === 'unavailable') return '—'
   return collection.status === 'incomplete' ? `≥${count}` : String(count)
+}
+
+const filingDescriptionLabels: Record<string, string> = {
+  'capital-cancellation-shares': 'Cancellation of shares with a statement of capital',
+  'capital-cancellation-shares-by-plc': 'PLC share cancellation with a statement of capital',
+  'capital-return-purchase-own-shares': 'Purchase of the company’s own shares',
+  'accounts-with-accounts-type-group': 'Group accounts filed',
+  'accounts-with-accounts-type-full': 'Full accounts filed',
+  'accounts-with-accounts-type-dormant': 'Dormant company accounts filed',
+  'confirmation-statement-with-no-updates': 'Confirmation statement filed; no updates reported',
+  'appoint-person-director-company-with-name-date': 'Director appointment filed',
+  'termination-director-company-with-name-termination-date': 'Director termination filed',
+  'change-person-director-company-with-change-date': 'Director details changed',
+  'resolution': 'Company resolution filed',
+}
+
+function readableFilingDescription(value: unknown) {
+  if (typeof value !== 'string' || !value.trim()) return 'Filing description not reported'
+  return filingDescriptionLabels[value] || value.replaceAll('-', ' ').replace(/^./, (letter) => letter.toUpperCase())
+}
+
+function officialDocumentMetadataUrl(value: unknown) {
+  if (typeof value !== 'string') return null
+  try {
+    const parsed = new URL(value)
+    if (parsed.protocol !== 'https:' || parsed.hostname !== 'document-api.company-information.service.gov.uk' || !parsed.pathname.startsWith('/document/') || parsed.username || parsed.password) return null
+    parsed.search = ''
+    parsed.hash = ''
+    return parsed.toString()
+  } catch {
+    return null
+  }
+}
+
+function publicFilingRecordUrl(value: unknown, fallbackUrl: string, expectedCompanyNumber?: string) {
+  if (typeof value !== 'string') return null
+  let path = value
+  if (value.startsWith('https://')) {
+    try {
+      const parsed = new URL(value)
+      if (parsed.hostname !== 'api.company-information.service.gov.uk' || parsed.username || parsed.password) return fallbackUrl || null
+      path = parsed.pathname
+    } catch {
+      return fallbackUrl || null
+    }
+  }
+  const match = path.match(/^\/company\/([A-Z0-9]+)\/filing-history\/([A-Za-z0-9_-]+)$/i)
+  if (match && (!expectedCompanyNumber || match[1].toUpperCase() === expectedCompanyNumber.toUpperCase())) {
+    return `https://find-and-update.company-information.service.gov.uk/company/${match[1]}/filing-history/${match[2]}`
+  }
+  return fallbackUrl || null
+}
+
+function publicChargeRecordUrl(value: unknown, companyNumber: string) {
+  if (typeof value !== 'string') return null
+  let path = value
+  if (value.startsWith('https://')) {
+    try {
+      const parsed = new URL(value)
+      if (parsed.hostname !== 'api.company-information.service.gov.uk' || parsed.username || parsed.password) return null
+      path = parsed.pathname
+    } catch {
+      return null
+    }
+  }
+  const match = path.match(/^\/company\/([A-Z0-9]+)\/charges\/([A-Za-z0-9_-]+)$/i)
+  if (!match || match[1].toUpperCase() !== companyNumber.toUpperCase()) return null
+  return `https://find-and-update.company-information.service.gov.uk/company/${match[1]}/charges/${match[2]}`
+}
+
+function readableChargeType(value: unknown) {
+  if (typeof value !== 'string' || !value) return 'Charge detail'
+  const labels: Record<string, string> = {
+    'charged-property-description': 'Assets covered',
+    'charged-property-or-undertaking-description': 'Assets or undertaking covered',
+    'brief-description': 'Security particulars',
+    'short-particulars': 'Security particulars',
+    'amount-secured': 'Amount secured',
+    'obligations-secured': 'Obligations secured',
+    'fixed-charge': 'Fixed charge',
+    'floating-charge': 'Floating charge',
+  }
+  return labels[value] || value.replaceAll('-', ' ').replace(/^./, (letter) => letter.toUpperCase())
+}
+
+function chargeClassification(charge: RecordMap) {
+  const classifications = records({ items: charge.classification })
+  const preferred = classifications.find((entry) => entry.type === 'charge-description')
+    || classifications.find((entry) => entry.type === 'nature-of-charge')
+    || classifications[0]
+  const raw = preferred?.description || charge.charge_code
+  if (typeof raw !== 'string' || !raw.trim()) return 'Registered security interest'
+  const normalized = raw.trim().toLowerCase().replaceAll('-', ' ')
+  const labels: Record<string, string> = {
+    'fixed charge': 'Fixed charge — security over specified assets',
+    'floating charge': 'Floating charge — security over a changing asset pool',
+    'fixed and floating charge': 'Fixed and floating charge — security over specified and changing assets',
+    debenture: 'Debenture — instrument creating or recording security',
+    mortgage: 'Mortgage — security over specified property',
+    'legal mortgage': 'Legal mortgage — security over specified property',
+    'negative pledge': 'Negative pledge — restriction on granting competing security',
+  }
+  return labels[normalized] || raw.replace(/^./, (letter) => letter.toUpperCase())
+}
+
+function chargeStatusMeaning(status: string) {
+  if (status === 'outstanding') return 'The register marks this charge outstanding. This is not proof of an unpaid debt or financial distress; review the instrument and later filings to establish its current legal effect.'
+  if (status === 'part-satisfied') return 'The register records partial satisfaction. Review the instrument and subsequent filings to understand what security may remain; this is not a debt balance.'
+  if (status === 'satisfied' || status === 'fully-satisfied') return 'The register records this charge as satisfied. It is a historical register entry and does not indicate active security in this record.'
+  return 'The register status was not captured or is not recognized; no conclusion is drawn about the current security position.'
+}
+
+const filingRationales: Record<string, string> = {
+  capital: 'Share cancellations, purchases or other capital filings can change the recorded share structure. Review the relevant statements and resolutions to understand the specific effect; filing volume alone is not adverse evidence.',
+  officers: 'Appointments and terminations can help assess governance continuity. Check the underlying entries and dates before drawing conclusions about leadership change.',
+  accounts: 'Accounts filings mark a financial disclosure point. The filing metadata does not reveal performance; review the filed accounts before assessing the business.',
+  'confirmation-statement': 'Confirmation statements relate to the company’s register information. Review the filing where current ownership or company particulars matter to a decision.',
 }
 
 export function GovernanceTab({ profile, snapshot }: { profile: CompanyProfile; snapshot: Snapshot | undefined }) {
@@ -181,6 +304,152 @@ function HistoryTab({ profile }: { profile: CompanyProfile }) {
   </section>
 }
 
+export function FilingsTab({ profile, snapshot }: { profile: CompanyProfile; snapshot: Snapshot | undefined }) {
+  const [query, setQuery] = useState('')
+  const [category, setCategory] = useState('all')
+  const filings = objectValue(latestRegistryData(snapshot)?.filings)
+  const filingRecords = records(filings)
+  const retrieval = objectValue(filings?.retrieval)
+  const status = typeof filings?.status === 'string' ? filings.status : 'unavailable'
+  const categoryCounts = filingRecords.reduce<Record<string, number>>((counts, item) => {
+    const key = typeof item.category === 'string' ? item.category : 'uncategorized'
+    counts[key] = (counts[key] || 0) + 1
+    return counts
+  }, {})
+  const categories = Object.keys(categoryCounts).sort()
+  const maxCategoryCount = Math.max(1, ...Object.values(categoryCounts))
+  const filtered = filingRecords.filter((item) => {
+    const matchesCategory = category === 'all' || item.category === category
+    const text = [item.description, item.category, item.type, item.subcategory, item.transaction_id, item.date].join(' ').toLowerCase()
+    return matchesCategory && text.includes(query.trim().toLowerCase())
+  }).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
+  const sourceUrl = `https://find-and-update.company-information.service.gov.uk/company/${encodeURIComponent(profile.register_id)}`
+  const totalCount = typeof retrieval?.total_count === 'number' ? retrieval.total_count : null
+  const capturedCount = Number(retrieval?.item_count ?? filingRecords.length)
+  const focusCategories = ['capital', 'officers', 'accounts', 'confirmation-statement']
+  const focusActivity = focusCategories.flatMap((key) => {
+    const matching = filingRecords.filter((item) => item.category === key)
+    if (!matching.length) return []
+    const latest = [...matching].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))[0]
+    return [{ key, count: matching.length, latestDate: typeof latest.date === 'string' ? latest.date : null }]
+  })
+
+  return <section className="cs-profile-tab-content cs-filings-view" aria-labelledby="filings-heading">
+    <div className="cs-profile-section-heading"><div><span className="cs-kicker">OFFICIAL REGISTRY RECORD</span><h3 id="filings-heading">Filing history</h3></div><a className="cs-governance-source" href={`${sourceUrl}/filing-history`} target="_blank" rel="noreferrer"><ExternalLink size={12} /> Companies House</a></div>
+    <p className="cs-filings-note">Registry entries are grouped into review areas. Descriptions summarize filing metadata only; filed documents have not been analyzed.</p>
+    <div className="cs-filings-metrics"><div><span>Captured</span><strong>{formatCount(capturedCount)}</strong></div><div><span>Reported total</span><strong>{totalCount === null ? 'Not reported' : formatCount(totalCount)}</strong></div><div><span>Coverage</span><strong className={`cs-governance-status ${status}`}>{status.replaceAll('_', ' ')}</strong></div><div><span>Retrieved</span><strong>{timeLabel((retrieval?.retrieved_at as string | undefined) || null)}</strong></div></div>
+    {status === 'unavailable' && <div className="cs-empty-note">Companies House filing history was unavailable in this snapshot. No conclusion is drawn from missing filing data.</div>}
+    {status !== 'unavailable' && <>
+      {categories.length > 0 && <section className="cs-filing-distribution" aria-label="Filing category distribution">
+        <div className="cs-filing-distribution-heading"><div><h4>Captured filing mix</h4><small>{formatCount(capturedCount)} captured entr{capturedCount === 1 ? 'y' : 'ies'}{totalCount !== null && totalCount > capturedCount ? ` · ${formatCount(totalCount - capturedCount)} not captured` : ''}</small></div><span>Registry categories</span></div>
+        <div className="cs-filing-bars" role="img" aria-label={categories.map((key) => `${key}: ${categoryCounts[key]} of ${capturedCount}`).join('; ')}>
+          {categories.map((key) => <div className="cs-filing-bar-row" key={key}><span>{key.replaceAll('-', ' ')}</span><div className="cs-filing-bar-track"><i style={{ width: `${Math.max(2, categoryCounts[key] / maxCategoryCount * 100)}%` }} /></div><strong>{categoryCounts[key]}</strong></div>)}
+        </div>
+      </section>}
+      {focusActivity.length > 0 && <section className="cs-filing-activity" aria-label="Filing activity for due diligence">
+        <div className="cs-filing-distribution-heading"><div><h4>Activity to review</h4><small>Deterministic prompts from the captured register categories</small></div></div>
+        <div className="cs-filing-activity-grid">{focusActivity.map(({ key, count, latestDate }) => <article key={key}><div><strong>{key.replaceAll('-', ' ')}</strong><span>{count} captured · latest {governanceDate(latestDate)}</span></div><p>{filingRationales[key]}</p></article>)}</div>
+      </section>}
+      <div className="cs-filings-toolbar"><label className="cs-governance-search"><Search size={14} /><input aria-label="Search filings" placeholder="Search descriptions or transaction IDs" value={query} onChange={(event) => setQuery(event.target.value)} /></label><label className="cs-filings-category">Category<select aria-label="Filter filing category" value={category} onChange={(event) => setCategory(event.target.value)}><option value="all">All categories</option>{categories.map((value) => <option value={value} key={value}>{value.replaceAll('-', ' ')}</option>)}</select></label></div>
+      <details className="cs-filing-history-disclosure"><summary>Show captured filing history <span>{filtered.length} shown of {capturedCount} captured</span></summary>
+        {filtered.length ? <ol className="cs-filing-timeline">{filtered.map((filing, index) => {
+          const metadataUrl = officialDocumentMetadataUrl(objectValue(filing.links)?.document_metadata)
+          const fallbackFilingUrl = filing.transaction_id ? `${sourceUrl}/filing-history/${encodeURIComponent(String(filing.transaction_id))}` : null
+          const filingUrl = publicFilingRecordUrl(objectValue(filing.links)?.self, fallbackFilingUrl || sourceUrl, profile.register_id)
+          return <li className="cs-filing-entry" key={`${String(filing.transaction_id || filing.date || 'filing')}-${index}`}><span className="cs-filing-date">{governanceDate(filing.date)}</span><details><summary><span className="cs-filing-category">{String(filing.category || 'Category not reported').replaceAll('-', ' ')}</span><strong>{readableFilingDescription(filing.description)}</strong><small>{String(filing.type || 'Filing type not reported')}{filing.subcategory ? ` · ${String(filing.subcategory).replaceAll('-', ' ')}` : ''}</small></summary><div className="cs-filing-detail"><div><span>Registry description code</span><strong>{String(filing.description || 'Not provided')}</strong><span>Transaction ID</span><strong>{String(filing.transaction_id || 'Not provided')}</strong></div>{filingUrl && <a href={filingUrl} target="_blank" rel="noreferrer"><ExternalLink size={12} />Open official filing record</a>}{metadataUrl && <a href={metadataUrl} target="_blank" rel="noreferrer"><ExternalLink size={12} />Open document metadata</a>}{!metadataUrl && <small>Document metadata was not included in this capture.</small>}</div></details></li>
+        })}</ol> : <div className="cs-empty-note">{status === 'confirmed_empty' ? 'No filings were returned in this completed registry capture.' : 'No captured filings match the current search and category filters.'}</div>}
+        <small className="cs-governance-freshness">{Number(retrieval?.pages || 0)} page{Number(retrieval?.pages || 0) === 1 ? '' : 's'} retrieved · {Number(retrieval?.malformed_item_count || 0)} malformed entr{Number(retrieval?.malformed_item_count || 0) === 1 ? 'y' : 'ies'} omitted</small>
+      </details>
+    </>}
+  </section>
+}
+
+function registryOverdueLabel(value: unknown) {
+  if (value === true) return { label: 'Overdue per registry', tone: 'review' }
+  if (value === false) return { label: 'Not marked overdue', tone: 'clear' }
+  return { label: 'Overdue status unavailable', tone: 'unknown' }
+}
+
+export function RiskTab({ profile, snapshot }: { profile: CompanyProfile; snapshot: Snapshot | undefined }) {
+  const data = latestRegistryData(snapshot)
+  const risk = objectValue(data?.risk)
+  const charges = objectValue(risk?.charges)
+  const insolvency = objectValue(risk?.insolvency)
+  const chargeRecords = records(charges)
+  const cases = records(insolvency)
+  const chargeStatus = typeof charges?.status === 'string' ? charges.status : 'unavailable'
+  const insolvencyStatus = typeof insolvency?.status === 'string' ? insolvency.status : 'unavailable'
+  const outstanding = chargeRecords.filter((item) => item.status === 'outstanding').length
+  const partSatisfied = chargeRecords.filter((item) => item.status === 'part-satisfied').length
+  const satisfied = chargeRecords.filter((item) => ['satisfied', 'fully-satisfied'].includes(String(item.status))).length
+  const accounts = objectValue(data?.accounts)
+  const confirmation = objectValue(data?.confirmation_statement)
+  const accountsOverdue = registryOverdueLabel(accounts?.overdue)
+  const confirmationOverdue = registryOverdueLabel(confirmation?.overdue)
+  const sourceUrl = `https://find-and-update.company-information.service.gov.uk/company/${encodeURIComponent(profile.register_id)}`
+  const technicalFailure = profile.insolvency_request_failure
+  const filingTransactions = (charge: RecordMap) => Array.isArray(charge.transactions)
+    ? charge.transactions.filter((entry): entry is RecordMap => Boolean(entry) && typeof entry === 'object')
+    : []
+  const chargeDetails = (charge: RecordMap) => {
+    const classification = records({ items: charge.classification })
+    const particulars = records({ items: charge.particulars })
+    const securedDetails = records({ items: charge.secured_details })
+    const transactions = filingTransactions(charge)
+    const hasParticulars = particulars.length || securedDetails.length || transactions.length
+    const chargeLink = Array.isArray(charge.links)
+      ? charge.links.map((link) => publicChargeRecordUrl(link, profile.register_id)).find(Boolean)
+      : null
+    return <div className="cs-psc-record-detail"><span>Registry particulars</span>
+      <strong>Created {governanceDate(charge.created_on)} · Delivered {governanceDate(charge.delivered_on)} · Satisfied {governanceDate(charge.satisfied_on)}</strong>
+      <span>Register status</span><small>{chargeStatusMeaning(String(charge.status || ''))}</small>
+      {classification.length ? <><span>Official classification</span>{classification.map((entry, index) => <small key={`classification-${index}`}>{readableChargeType(entry.type)} · {String(entry.description || 'Description not provided')} <em>(registry wording)</em></small>)}</> : null}
+      {particulars.length ? <><span>Nature of security and assets</span>{particulars.map((particular, index) => <div className="cs-risk-detail-block" key={`particular-${index}`}><strong>{readableChargeType(particular.type)}</strong>{Boolean(particular.description) && <small>{String(particular.description)}</small>}{[['contains_fixed_charge', 'Fixed charge'], ['contains_floating_charge', 'Floating charge'], ['contains_negative_pledge', 'Negative pledge'], ['floating_charge_covers_all', 'Floating charge covers all assets']].filter(([key]) => particular[key as string] === true).map(([key, label]) => <small key={key}>{label}</small>)}</div>)}</> : null}
+      {securedDetails.length ? <><span>Secured obligations</span>{securedDetails.map((detail, index) => <small key={`secured-${index}`}>{readableChargeType(detail.type)} · {String(detail.description || 'Description not provided')}</small>)}</> : null}
+      {records({ items: charge.corporate_entities_entitled }).length > 0 && <><span>Named corporate persons entitled</span>{records({ items: charge.corporate_entities_entitled }).map((entity, index) => <small key={`entity-${index}`}>{String(entity.name)} · registry role: person entitled</small>)}</>}
+      {transactions.length ? <><span>Charge filing transactions</span>{transactions.map((transaction, index) => <div className="cs-risk-transaction" key={`transaction-${index}`}><small>{String(transaction.filing_type || 'Filing')} · {governanceDate(transaction.delivered_on)}{transaction.insolvency_case_number ? ` · Case ${String(transaction.insolvency_case_number)}` : ''}</small>{Array.isArray(transaction.links) && transaction.links.flatMap((linkSet) => {
+        const links = objectValue(linkSet)
+        const filingUrl = publicFilingRecordUrl(links?.filing, '', profile.register_id)
+        return filingUrl ? [<a href={filingUrl} target="_blank" rel="noreferrer" key={filingUrl}><ExternalLink size={11} />Open related official filing</a>] : []
+      })}</div>)}</> : null}
+      {!hasParticulars && <small>Details not captured — refresh research to retrieve available registry information.</small>}
+      <small>Official charge identifier: {String(charge.official_identifier)}</small>
+      {chargeLink && <a href={chargeLink} target="_blank" rel="noreferrer"><ExternalLink size={12} />Open official charge record</a>}
+      <a href={`${sourceUrl}/charges`} target="_blank" rel="noreferrer"><ExternalLink size={12} />Open official charge register</a>
+    </div>
+  }
+
+  return <section className="cs-profile-tab-content cs-risk-view" aria-labelledby="risk-heading">
+    <div className="cs-profile-section-heading"><div><span className="cs-kicker">REGISTER OBSERVATIONS · HUMAN REVIEW REQUIRED</span><h3 id="risk-heading">Risk indicators</h3></div><a className="cs-governance-source" href={sourceUrl} target="_blank" rel="noreferrer"><ExternalLink size={12} /> Official company record</a></div>
+    <div className="cs-risk-caveat"><ShieldAlert size={15} /><p>These are reported register observations, not a risk score or a conclusion about financial health. A registered charge does not necessarily establish outstanding debt, and missing insolvency records do not establish solvency.</p></div>
+    <div className="cs-risk-summary"><div><span>Registered charges</span><strong>{governanceCountLabel(charges, chargeRecords.length)}</strong><small>{outstanding} outstanding · {partSatisfied} part-satisfied · {satisfied} satisfied</small></div><div><span>Insolvency</span><strong>{insolvencyStatus === 'unavailable' ? 'Unavailable' : governanceCountLabel(insolvency, cases.length)}</strong><small>{cases.length} cases captured · {insolvencyStatus.replaceAll('_', ' ')}</small></div><div><span>Accounts filing</span><strong className={`cs-risk-state ${accountsOverdue.tone}`}>{accountsOverdue.label}</strong><small>Next due {governanceDate(accounts?.next_due)}</small></div><div><span>Confirmation statement</span><strong className={`cs-risk-state ${confirmationOverdue.tone}`}>{confirmationOverdue.label}</strong><small>Next due {governanceDate(confirmation?.next_due)}</small></div></div>
+    <div className="cs-risk-capture-status"><span className={`cs-governance-status ${chargeStatus}`}>Charges · {chargeStatus.replaceAll('_', ' ')}</span><small>Retrieved {timeLabel((objectValue(charges?.retrieval)?.retrieved_at as string | undefined) || null)}</small><span className={`cs-governance-status ${insolvencyStatus}`}>Insolvency · {insolvencyStatus.replaceAll('_', ' ')}</span><small>Retrieved {timeLabel((objectValue(insolvency?.retrieval)?.retrieved_at as string | undefined) || null)}</small></div>
+
+    <section className="cs-profile-subsection" aria-labelledby="documented-observations-heading"><div className="cs-profile-section-heading compact"><div><h4 id="documented-observations-heading">Documented register observations</h4><p>Prioritized for review from the captured Companies House records.</p></div></div>
+      {chargeStatus === 'unavailable' ? <div className="cs-empty-note">Charge data was unavailable in this capture; no conclusion is drawn from missing records.</div> : <>
+        {(outstanding + partSatisfied) > 0 && <div className="cs-risk-priority"><strong>{outstanding + partSatisfied} charge record{outstanding + partSatisfied === 1 ? '' : 's'} marked outstanding or part-satisfied</strong><p>Companies House records security interests against company assets. Review the associated instrument and later filings to understand the security, its scope and whether subsequent events affect it. A register status is not a debt balance or proof that an obligation remains payable.</p><span>Recommended review: inspect the charge particulars, secured details and satisfaction or release filings; refer material security to a qualified reviewer.</span></div>}
+        {chargeStatus === 'incomplete' && <div className="cs-empty-note">The charge response was incomplete. Displayed totals cover captured records only.</div>}
+        {(outstanding + partSatisfied) > 0 && <div className="cs-psc-list">{chargeRecords.filter((item) => ['outstanding', 'part-satisfied'].includes(String(item.status))).map((charge, index) => {
+        const status = String(charge.status || 'Status not reported')
+        return <details className="cs-psc-record cs-charge-record" key={`${String(charge.official_identifier)}-${index}`}><summary><span><strong>{chargeClassification(charge)}</strong><small>Charge {String(charge.charge_number ?? charge.official_identifier)} · {status.replaceAll('-', ' ')}</small></span><span className="cs-psc-record-date">Created {governanceDate(charge.created_on)}</span></summary>{chargeDetails(charge)}</details>
+        })}</div>}
+        {chargeRecords.length === 0 && <div className="cs-empty-note">{chargeStatus === 'confirmed_empty' ? 'No registered charges were returned in this completed capture.' : 'No charge records were present in this capture.'}</div>}
+        {satisfied > 0 && <details className="cs-satisfied-charges"><summary>{satisfied} satisfied charge record{satisfied === 1 ? '' : 's'}</summary><div className="cs-psc-list">{chargeRecords.filter((item) => ['satisfied', 'fully-satisfied'].includes(String(item.status))).map((charge, index) => <details className="cs-psc-record cs-charge-record" key={`satisfied-${String(charge.official_identifier)}-${index}`}><summary><span><strong>{chargeClassification(charge)}</strong><small>Charge {String(charge.charge_number ?? charge.official_identifier)} · {String(charge.status).replaceAll('-', ' ')}</small></span><span className="cs-psc-record-date">Satisfied {governanceDate(charge.satisfied_on)}</span></summary>{chargeDetails(charge)}</details>)}</div></details>}
+      </>}
+    </section>
+
+    <section className="cs-profile-subsection" aria-labelledby="compliance-heading"><div className="cs-profile-section-heading compact"><div><h4 id="compliance-heading">Routine filing deadlines</h4><p>Calendar obligations are separated from adverse indicators.</p></div></div>
+      <div className="cs-risk-compliance"><article><span>Accounts</span><strong className={`cs-risk-state ${accountsOverdue.tone}`}>{accountsOverdue.label}</strong><small>Next due {governanceDate(accounts?.next_due)} · last accounts made up to {governanceDate(objectValue(accounts?.last_accounts)?.made_up_to)}</small></article><article><span>Confirmation statement</span><strong className={`cs-risk-state ${confirmationOverdue.tone}`}>{confirmationOverdue.label}</strong><small>Next due {governanceDate(confirmation?.next_due)} · last made up to {governanceDate(confirmation?.last_made_up_to)}</small></article></div>
+      {(accounts?.overdue === true || confirmation?.overdue === true) && <div className="cs-risk-priority"><strong>One or more filings are marked overdue by the registry</strong><p>Confirm the current register status and review any filing submitted after this snapshot’s retrieval time.</p><span>Recommended review: check the company record for the latest filing and contact the responsible company officer where appropriate.</span></div>}
+    </section>
+
+    <section className="cs-profile-subsection" aria-labelledby="insolvency-heading"><div className="cs-profile-section-heading compact"><div><h4 id="insolvency-heading">Unavailable information</h4><p>Insolvency coverage requires a successful register response.</p></div><a className="cs-governance-source" href={sourceUrl} target="_blank" rel="noreferrer"><ExternalLink size={12} /> Companies House</a></div>
+      {insolvencyStatus === 'unavailable' ? <div className="cs-empty-note">Insolvency information was unavailable in this capture.</div> : cases.length ? <div className="cs-psc-list">{cases.map((caseItem, index) => <details className="cs-psc-record" key={`${String(caseItem.case_number || caseItem.type)}-${index}`}><summary><span><strong>{governanceEntityLabel(caseItem.type)}</strong><small>Companies House register observation · Case {String(caseItem.case_number || 'number not reported')}</small></span><span className="cs-psc-record-date">{Array.isArray(caseItem.dates) && caseItem.dates[0] ? governanceDate(objectValue(caseItem.dates[0])?.date) : 'Date not reported'}</span></summary><div className="cs-psc-record-detail"><span>Case dates</span>{Array.isArray(caseItem.dates) && caseItem.dates.length ? caseItem.dates.map((dateEntry, dateIndex) => <small key={`${String(objectValue(dateEntry)?.type)}-${dateIndex}`}>{String(objectValue(dateEntry)?.type || 'Case date').replaceAll('-', ' ')} · {governanceDate(objectValue(dateEntry)?.date)}</small>) : <small>No case dates were reported.</small>}{Array.isArray(caseItem.notes) && caseItem.notes.map((note, noteIndex) => <small key={`note-${noteIndex}`}>{String(note)}</small>)}<small>Case reference: {String(caseItem.case_number || 'Not provided')}</small></div></details>)}</div> : <div className="cs-empty-note">{insolvencyStatus === 'confirmed_empty' ? 'No insolvency cases were listed in this completed response. This does not establish financial health.' : 'No case records are present in this partial capture.'}</div>}
+      {insolvencyStatus === 'unavailable' && <div className="cs-risk-unavailable-explanation"><p>This snapshot cannot confirm whether Companies House has insolvency information. A missing or unavailable resource is not evidence that no proceedings exist.</p><details><summary>Technical request details</summary>{technicalFailure ? <div><strong>{technicalFailure.error_code === 'provider_request_rejected_404' ? 'HTTP 404 · Resource not found' : String(technicalFailure.error_code || 'Provider request failed')}</strong><small>{technicalFailure.provider} · {technicalFailure.operation} · {timeLabel(technicalFailure.created_at)}</small><p>{technicalFailure.error_code === 'provider_request_rejected_404' ? 'The Companies House API documents HTTP 404 as “Resource not found” for this endpoint. It does not define that response as a confirmed-empty insolvency result.' : 'The saved usage record contains a sanitized error code only; the provider response body is not retained.'}</p></div> : <p>No technical failure detail is available for this historical snapshot.</p>}</details></div>}
+    </section>
+  </section>
+}
+
 export function ProfilePanel({ profile, onClose }: { profile: CompanyProfile; onClose: () => void }) {
   const [activeTab, setActiveTab] = useState<ProfileTab>('overview')
   const reducedMotion = useReducedMotion()
@@ -189,6 +458,10 @@ export function ProfilePanel({ profile, onClose }: { profile: CompanyProfile; on
     ? <OverviewTab profile={profile} snapshot={snapshot} onNavigate={setActiveTab} />
     : activeTab === 'governance'
       ? <GovernanceTab profile={profile} snapshot={snapshot} />
+      : activeTab === 'filings'
+        ? <FilingsTab profile={profile} snapshot={snapshot} />
+        : activeTab === 'risk'
+          ? <RiskTab profile={profile} snapshot={snapshot} />
       : activeTab === 'evidence'
         ? <section className="cs-profile-tab-content" aria-labelledby="evidence-heading"><div className="cs-profile-section-heading"><div><span className="cs-kicker">SOURCE RELATIONSHIPS</span><h3 id="evidence-heading">Evidence graph and inspector</h3></div><span className="cs-profile-version">{profile.findings.length} claims · {profile.sources.length} sources</span></div><SuspenseEvidence profile={profile} /></section>
         : <HistoryTab profile={profile} />

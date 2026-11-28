@@ -80,6 +80,62 @@ def compare_snapshots(
     ):
         comparable_previous.pop("registry_profile", None)
         comparable_current.pop("registry_profile", None)
+    # Governance retrieval is newly added in v3. Its first capture is coverage
+    # enrichment, not evidence that the company changed since a v1/v2 snapshot.
+    elif previous_version < 3 or current_version < 3:
+        for comparable in (comparable_previous, comparable_current):
+            registry_profile = comparable.get("registry_profile")
+            if isinstance(registry_profile, dict):
+                profile_data = dict(registry_profile)
+                data = profile_data.get("data")
+                if isinstance(data, dict):
+                    data = dict(data)
+                    data.pop("governance", None)
+                    profile_data["data"] = data
+                comparable["registry_profile"] = profile_data
+    else:
+        # Incomplete captures can omit records or fields and must not turn into
+        # apparent officer resignations or PSC cessations. Compare a collection's
+        # records only when both snapshots establish complete coverage.
+        previous_profile = comparable_previous.get("registry_profile")
+        current_profile = comparable_current.get("registry_profile")
+        previous_profile = dict(previous_profile) if isinstance(previous_profile, dict) else {}
+        current_profile = dict(current_profile) if isinstance(current_profile, dict) else {}
+        previous_data = previous_profile.get("data")
+        current_data = current_profile.get("data")
+        previous_data = dict(previous_data) if isinstance(previous_data, dict) else {}
+        current_data = dict(current_data) if isinstance(current_data, dict) else {}
+        previous_governance = previous_data.get("governance")
+        current_governance = current_data.get("governance")
+        previous_governance = dict(previous_governance) if isinstance(previous_governance, dict) else {}
+        current_governance = dict(current_governance) if isinstance(current_governance, dict) else {}
+        reliable_statuses = {"complete", "confirmed_empty"}
+        for collection_name in ("officers", "significant_control"):
+            previous_collection = previous_governance.get(collection_name)
+            current_collection = current_governance.get(collection_name)
+            previous_collection = dict(previous_collection) if isinstance(previous_collection, dict) else {}
+            current_collection = dict(current_collection) if isinstance(current_collection, dict) else {}
+            coverage_is_reliable = (
+                previous_collection.get("status") in reliable_statuses
+                and current_collection.get("status") in reliable_statuses
+            )
+            if not coverage_is_reliable:
+                previous_collection.pop("items", None)
+                current_collection.pop("items", None)
+            # Capture state is useful in the saved snapshot/UI, but not a company
+            # change. Retrieval metadata is similarly volatile.
+            previous_collection.pop("status", None)
+            previous_collection.pop("retrieval", None)
+            current_collection.pop("status", None)
+            current_collection.pop("retrieval", None)
+            previous_governance[collection_name] = previous_collection
+            current_governance[collection_name] = current_collection
+        previous_data["governance"] = previous_governance
+        current_data["governance"] = current_governance
+        previous_profile["data"] = previous_data
+        current_profile["data"] = current_data
+        comparable_previous["registry_profile"] = previous_profile
+        comparable_current["registry_profile"] = current_profile
     before, after = _flatten(comparable_previous), _flatten(comparable_current)
     changes: list[SnapshotDifference] = []
     for path in sorted(before.keys() | after.keys()):

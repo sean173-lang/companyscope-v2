@@ -1,9 +1,9 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Building2, Clock3, ExternalLink, FileText, LoaderCircle, Search, ShieldAlert, Sparkles } from 'lucide-react'
+import { useCallback, useEffect, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { Activity, ArrowUpRight, Building2, Clock3, LoaderCircle, Search, ShieldAlert, Sparkles } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
 import { getCompanies, getCompany, getRegistryCandidates, streamResearch, type CompanyListItem, type CompanyProfile, type RegistryCandidate, type ResearchProgress } from '../lib/company'
+import { ProfilePanel } from './CompanyProfileTabs'
 
-const EvidenceGraph = lazy(() => import('./EvidenceGraph'))
 
 type Props = { token: string; workspaceId: string; mode: 'overview' | 'companies'; onStartResearch?: () => void; onOpenGame: () => void }
 
@@ -19,91 +19,7 @@ function timeLabel(value: string | null) {
   return new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
 }
 
-function safeExternalUrl(value: string) {
-  try {
-    const url = new URL(value)
-    return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password
-      ? url.toString()
-      : null
-  } catch {
-    return null
-  }
-}
-
-function ProfilePanel({ profile, onClose }: { profile: CompanyProfile; onClose: () => void }) {
-  const [olderSnapshot, setOlderSnapshot] = useState('')
-  const snapshots = profile.snapshots
-  const selectedOlder = snapshots.find((item) => item.id === olderSnapshot)
-  const latest = snapshots[0]
-  const sourceMap = useMemo(() => new Map(profile.sources.map((source) => [source.id, source])), [profile.sources])
-  const snapshotDifferences = selectedOlder && latest
-    ? [...new Set([...Object.keys(selectedOlder.data), ...Object.keys(latest.data)])]
-      .filter((key) => JSON.stringify(selectedOlder.data[key]) !== JSON.stringify(latest.data[key]))
-    : []
-
-  return (
-    <motion.section className="cs-profile-panel" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} aria-labelledby="profile-title">
-      <div className="cs-profile-heading">
-        <div><span className="cs-kicker">SAVED COMPANY PROFILE · {profile.jurisdiction}</span><h2 id="profile-title">{profile.name}</h2><p>{profile.legal_form || 'Legal form not recorded'} · Register ID {profile.register_id}</p></div>
-        <button className="cs-quiet-button" onClick={onClose}>Close profile</button>
-      </div>
-      <div className="cs-profile-facts">
-        <div><span>Registry status</span><strong>{profile.status || 'Not reported'}</strong></div>
-        <div><span>Incorporated</span><strong>{profile.incorporation_date || 'Not reported'}</strong></div>
-        <div><span>Last researched</span><strong>{timeLabel(profile.last_researched_at)}</strong></div>
-        <div><span>Snapshot versions</span><strong>{snapshots.length}</strong></div>
-      </div>
-
-      <section className="cs-subsection" aria-labelledby="reports-title">
-        <div className="cs-section-title"><div><span className="cs-kicker">EVIDENCE-BACKED INTELLIGENCE</span><h3 id="reports-title">Research findings</h3></div><span className="cs-count">{profile.findings.length} claims</span></div>
-        {profile.findings.length ? <div className="cs-finding-list">{profile.findings.map((finding) => (
-          <article className="cs-finding" key={finding.id}>
-            <div className={`cs-verification ${finding.verification_state}`}>{finding.verification_state}</div>
-            <div className="cs-finding-body"><h4>{finding.claim}</h4>{finding.reasoning && <p>{finding.reasoning}</p>}
-              <div className="cs-evidence-links">{finding.evidence.length ? finding.evidence.map((reference) => {
-                const source = sourceMap.get(reference.source_id)
-                if (!source) return null
-                const href = safeExternalUrl(source.canonical_url)
-                return href ? <a href={href} target="_blank" rel="noreferrer" key={reference.source_id}><ExternalLink size={12} />{source.title || source.publisher || 'Open source'}<span>{reference.locator?.startsWith('quote-sha256:') ? 'Quote hash' : 'Evidence link'}</span></a> : <span className="cs-unverified-note" key={reference.source_id}>Source URL is not a safe external link.</span>
-              }) : <span className="cs-unverified-note">No retained evidence link; human verification required.</span>}</div>
-            </div>
-          </article>
-        ))}</div> : <div className="cs-empty-note">No findings are recorded in this workspace profile.</div>}
-      </section>
-
-      <section className="cs-subsection">
-        <div className="cs-section-title"><div><span className="cs-kicker">SOURCE INSPECTION</span><h3>Retrieved public sources</h3></div><span className="cs-count">{profile.sources.length} sources</span></div>
-        {profile.sources.length ? <div className="cs-source-list">{profile.sources.map((source) => {
-          const href = safeExternalUrl(source.canonical_url)
-          const content = <><span className="cs-source-icon"><ExternalLink size={14} /></span><span><strong>{source.title || source.canonical_url}</strong><small>{source.publisher || source.source_type} · Retrieved {timeLabel(source.retrieved_at)}</small></span><ArrowUpRight size={14} /></>
-          return href ? <a key={source.id} href={href} target="_blank" rel="noreferrer" className="cs-source-row">{content}</a> : <div key={source.id} className="cs-source-row" aria-label="Source URL unavailable">{content}</div>
-        })}</div> : <div className="cs-empty-note">No source records are available yet.</div>}
-        <p className="cs-retention-note">Original excerpts are not retained. Source pages open at their publisher; linked quote hashes support provenance checks but are not a substitute for reviewing the source in context.</p>
-      </section>
-
-      <section className="cs-subsection">
-        <div className="cs-section-title"><div><span className="cs-kicker">SNAPSHOT HISTORY</span><h3>Changes over time</h3></div><span className="cs-count">{profile.changes.length} detected changes</span></div>
-        {profile.changes.length ? <div className="cs-change-list">{profile.changes.map((change) => <article key={change.id}><span className="cs-change-icon">{change.change_type === 'added' ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}</span><div><strong>{change.summary}</strong><small>{timeLabel(change.detected_at)} · {change.change_type}</small></div></article>)}</div> : <div className="cs-empty-note">No differences have been detected between saved snapshots.</div>}
-        {snapshots.length > 1 && <div className="cs-snapshot-compare"><label htmlFor="snapshot-compare">Compare the latest snapshot with</label><select id="snapshot-compare" value={olderSnapshot} onChange={(event) => setOlderSnapshot(event.target.value)}><option value="">Choose earlier version</option>{snapshots.slice(1).map((snapshot) => <option value={snapshot.id} key={snapshot.id}>Version {snapshot.version} · {timeLabel(snapshot.captured_at)}</option>)}</select>
-          {selectedOlder && latest && <div className="cs-compare-grid"><div><span>Earlier capture</span><strong>v{selectedOlder.version} · {timeLabel(selectedOlder.captured_at)}</strong></div><div><span>Latest capture</span><strong>v{latest.version} · {timeLabel(latest.captured_at)}</strong></div><p>{snapshotDifferences.length} field difference{snapshotDifferences.length === 1 ? '' : 's'} across the stored snapshots.</p>{snapshotDifferences.map((key) => <div className="cs-difference-row" key={key}><span>{key}</span><strong>{JSON.stringify(selectedOlder.data[key] ?? null)} <ArrowRight size={11} /> {JSON.stringify(latest.data[key] ?? null)}</strong></div>)}</div>}
-        </div>}
-      </section>
-
-      <section className="cs-subsection">
-        <div className="cs-section-title"><div><span className="cs-kicker">EVIDENCE GRAPH</span><h3>Claims connected to sources</h3></div></div>
-        <Suspense fallback={<div className="cs-empty-note" role="status">Loading claim and source relationships…</div>}>
-          <EvidenceGraph profile={profile} />
-        </Suspense>
-      </section>
-
-      <section className="cs-subsection">
-        <div className="cs-section-title"><div><span className="cs-kicker">REPORT VERSIONS</span><h3>Saved research reports</h3></div><span className="cs-count">{profile.reports.length} reports</span></div>
-        {profile.reports.length ? profile.reports.map((report) => <details className="cs-report" key={report.id}><summary><FileText size={15} /><span>{report.title}</span><small>v{report.version} · {timeLabel(report.generated_at)}</small></summary><pre>{report.body}</pre></details>) : <div className="cs-empty-note">No reports have been saved for this company.</div>}
-      </section>
-      <div className="cs-human-review"><ShieldAlert size={16} /><span>Preliminary AI-generated intelligence. A qualified professional must verify each claim and source before legal reliance.</span></div>
-    </motion.section>
-  )
-}
+export { ProfilePanel } from './CompanyProfileTabs'
 
 export default function CompanyWorkspace({ token, workspaceId, mode, onStartResearch, onOpenGame }: Props) {
   const reducedMotion = useReducedMotion()

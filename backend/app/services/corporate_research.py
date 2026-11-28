@@ -340,6 +340,189 @@ def _companies_house_profile_details(profile: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+_GOVERNANCE_PAGE_SIZE = 100
+_GOVERNANCE_MAX_PAGES = 3
+_GOVERNANCE_MAX_REQUESTS = 6
+_PSC_STATEMENTS = {
+    "no-individual-or-entity-with-significant-control": (
+        "No individual or entity with significant control has been identified"
+    ),
+    "steps-to-find-person-with-significant-control-not-yet-completed": (
+        "Steps to identify a person with significant control are ongoing"
+    ),
+    "psc-details-not-confirmed": "Person with significant control details have not been confirmed",
+    "psc-details-not-provided": "Person with significant control details have not been provided",
+    "psc-details-not-required": "Person with significant control details are not required",
+    "psc-has-failed-to-confirm-changed-details": (
+        "A person with significant control has not confirmed changed details"
+    ),
+    "restrictions-notice-issued-to-psc": "A restrictions notice has been issued",
+}
+
+
+def _registry_collection_link(value: Any) -> str | None:
+    """Keep only known Companies House API URLs or safe relative registry paths."""
+    link = _registry_link(value)
+    if link is None:
+        return None
+    if link.startswith("/"):
+        return link if not link.startswith("//") else None
+    parsed = urlsplit(link)
+    return link if parsed.hostname == "api.company-information.service.gov.uk" else None
+
+
+def _governance_item(item: Any, collection: str) -> dict[str, Any] | None:
+    """Whitelist governance data; intentionally omit addresses and birth details."""
+    if not isinstance(item, dict):
+        return None
+    links_raw = item.get("links")
+    links_raw = links_raw if isinstance(links_raw, dict) else {}
+    links = {
+        key: safe
+        for key in ("self", "officer.appointments")
+        if isinstance((safe := _registry_collection_link(links_raw.get(key))), str)
+    }
+    self_link = links.get("self")
+    registry_id = self_link.rstrip("/").rsplit("/", 1)[-1] if self_link else None
+    if collection == "officers":
+        name = _profile_text(item.get("name"), limit=300)
+        role = _profile_text(item.get("officer_role"), limit=100)
+        if not name or not role:
+            return None
+        appointed_on = _profile_date(item.get("appointed_on"))
+        resigned_on = _profile_date(item.get("resigned_on"))
+        result = {
+            "name": name,
+            "role": role,
+            "appointed_on": appointed_on,
+            "resigned_on": resigned_on,
+            "status": "former" if resigned_on else "current",
+            "official_identifier": registry_id,
+            "links": links,
+        }
+    else:
+        kind = _profile_text(item.get("kind"), limit=100)
+        name = _profile_text(item.get("name"), limit=300)
+        statement_code = _profile_text(item.get("statement"), limit=120)
+        statement_label = _PSC_STATEMENTS.get(statement_code or "")
+        if not name and kind == "persons-with-significant-control-statement":
+            name = _profile_text(item.get("description"), limit=500) or statement_label
+        if not name or not kind:
+            return None
+        raw_control = item.get("natures_of_control")
+        controls = (
+            [_profile_text(value, limit=120) for value in raw_control[:20] if isinstance(value, str)]
+            if isinstance(raw_control, list)
+            else []
+        )
+        ceased_on = _profile_date(item.get("ceased_on"))
+        result = {
+            "name": name,
+            "entity_type": kind,
+            "natures_of_control": [value for value in controls if value],
+            "notified_on": _profile_date(item.get("notified_on")),
+            "ceased_on": ceased_on,
+            "status": "former" if ceased_on else "current",
+            "statement": kind == "persons-with-significant-control-statement",
+            "statement_type": statement_code,
+            "official_identifier": registry_id,
+            "links": links,
+        }
+    return result
+
+
+async def _companies_house_governance_collection(
+    client: httpx.AsyncClient,
+    *,
+    authorization: str,
+    company_number: str,
+    collection: str,
+    max_requests: int = _GOVERNANCE_MAX_PAGES,
+) -> tuple[dict[str, Any], list[UsageEvent]]:
+    """Fetch a bounded number of explicit 100-item pages, retaining partial results."""
+    endpoint = f"https://api.company-information.service.gov.uk/company/{company_number}/{collection}"
+    records: list[dict[str, Any]] = []
+    events: list[UsageEvent] = []
+    seen: set[str] = set()
+    total_results: int | None = None
+    status = "complete"
+    pages = 0
+    start_index = 0
+    malformed_item_count = 0
+    request_limit = min(_GOVERNANCE_MAX_PAGES, max(0, max_requests))
+    if request_limit == 0:
+        status = "incomplete"
+    for page in range(request_limit):
+        try:
+            payload, event = await _json_request(
+                client,
+                provider="companies_house",
+                operation=f"company_{collection}",
+                method="GET",
+                url=endpoint,
+                headers={"Authorization": authorization},
+                params={"items_per_page": str(_GOVERNANCE_PAGE_SIZE), "start_index": str(start_index)},
+            )
+        except ResearchExecutionError as exc:
+            events.extend(exc.usage_events)
+            status = "unavailable" if pages == 0 else "incomplete"
+            break
+        events.append(event)
+        pages += 1
+        raw_items = payload.get("items")
+        if not isinstance(raw_items, list):
+            status = "unavailable" if pages == 1 else "incomplete"
+            break
+        raw_total = payload.get("total_results")
+        if isinstance(raw_total, int) and raw_total >= 0:
+            total_results = raw_total
+        for raw_item in raw_items:
+            mapped = _governance_item(raw_item, collection)
+            if mapped is None:
+                malformed_item_count += 1
+                continue
+            # Deduplicate only by the official record URL. Identical names (or
+            # even otherwise similar records) do not establish shared identity.
+            identity = mapped.get("links", {}).get("self")
+            if identity is None or identity not in seen:
+                records.append(mapped)
+                if identity is not None:
+                    seen.add(identity)
+        if total_results is not None:
+            if start_index + len(raw_items) >= total_results:
+                break
+            if not raw_items:
+                status = "incomplete"
+                break
+            start_index += len(raw_items)
+        elif len(raw_items) < _GOVERNANCE_PAGE_SIZE:
+            break
+        else:
+            start_index += _GOVERNANCE_PAGE_SIZE
+        if page == request_limit - 1:
+            status = "incomplete"
+    if status == "complete" and pages > 0 and not records:
+        status = "confirmed_empty"
+    if malformed_item_count and status == "complete":
+        status = "incomplete"
+    return (
+        {
+            "status": status,
+            "items": records,
+            "retrieval": {
+                "source_url": endpoint,
+                "retrieved_at": datetime.now(UTC).isoformat(),
+                "pages": pages,
+                "item_count": len(records),
+                "malformed_item_count": malformed_item_count,
+                "page_size": _GOVERNANCE_PAGE_SIZE,
+                "max_pages": request_limit,
+            },
+        },
+        events,
+    )
+
+
 def _quote_is_verbatim(quote: str, excerpt: str) -> bool:
     def normalize(text: str) -> str:
         return " ".join(text.split()).casefold()
@@ -674,12 +857,31 @@ async def _registry_research(
                 sort_keys=True,
             )
             retrieved_at = datetime.now(UTC).isoformat()
+            governance_requests_remaining = _GOVERNANCE_MAX_REQUESTS
+            officers, officer_events = await _companies_house_governance_collection(
+                client,
+                authorization=authorization,
+                company_number=company_number,
+                collection="officers",
+                max_requests=governance_requests_remaining,
+            )
+            governance_requests_remaining -= len(officer_events)
+            psc, psc_events = await _companies_house_governance_collection(
+                client,
+                authorization=authorization,
+                company_number=company_number,
+                collection="persons-with-significant-control",
+                max_requests=governance_requests_remaining,
+            )
+            events.extend(officer_events)
+            events.extend(psc_events)
             registry_profile = {
                 "data": {
                     "company_status": company["status"],
                     "legal_form": company["legal_form"],
                     "incorporation_date": _profile_date(profile.get("date_of_creation")),
                     **profile_details,
+                    "governance": {"officers": officers, "significant_control": psc},
                 },
                 "source": {
                     "provider": "Companies House",

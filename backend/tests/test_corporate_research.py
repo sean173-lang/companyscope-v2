@@ -20,6 +20,8 @@ from app.services.corporate_research import (
     ResearchExecutionError,
     UsageEvent,
     _analysis_schema,
+    _companies_house_governance_collection,
+    _governance_item,
     _finish_trace,
     _is_error_page_excerpt,
     _json_request,
@@ -280,6 +282,8 @@ def test_companies_house_auth_header_is_sent_on_search_and_profile(monkeypatch) 
         )
         if operation == "company_search":
             return {"items": [{"title": "Tesco PLC", "company_number": "00445790"}]}, event
+        if operation in {"company_officers", "company_persons-with-significant-control"}:
+            return {"items": [], "total_results": 0}, event
         return {
             "company_name": "Tesco PLC",
             "company_status": "active",
@@ -292,14 +296,17 @@ def test_companies_house_auth_header_is_sent_on_search_and_profile(monkeypatch) 
     asyncio.run(_registry_research("Tesco PLC", "GB", settings))
 
     expected = "Basic c3ludGhldGljLWtleTo="
-    assert [operation for operation, _, _ in calls] == ["company_search", "company_profile"]
+    assert [operation for operation, _, _ in calls] == [
+        "company_search", "company_profile", "company_officers", "company_persons-with-significant-control"
+    ]
     assert all(headers.get("Authorization") == expected for _, headers, _ in calls)
     assert calls[0][2] == {"q": "Tesco PLC", "items_per_page": "20"}
 
 
 def test_companies_house_research_uses_explicit_registration_number(monkeypatch) -> None:
     async def fake_json_request(_client, *, operation, url, **_kwargs):
-        assert operation == "company_profile"
+        if operation != "company_profile":
+            return {"items": [], "total_results": 0}, UsageEvent("companies_house", operation, True, 1)
         assert url.endswith("/company/01471587")
         return {
             "company_name": "VODAFONE LIMITED",
@@ -318,18 +325,22 @@ def test_companies_house_research_uses_explicit_registration_number(monkeypatch)
 
     assert company["name"] == "VODAFONE LIMITED"
     assert company["register_id"] == "01471587"
-    assert [event.operation for event in events] == ["company_profile"]
+    assert [event.operation for event in events] == [
+        "company_profile", "company_officers", "company_persons-with-significant-control"
+    ]
     assert registry_profile["source"]["provider"] == "Companies House"
     assert registry_profile["data"]["sic_codes"] == []
 
 
-def test_companies_house_profile_mapping_captures_available_fields_without_extra_calls(
+def test_companies_house_profile_mapping_captures_fields_and_governance_calls(
     monkeypatch,
 ) -> None:
     calls = []
 
     async def fake_json_request(_client, *, operation, url, **_kwargs):
         calls.append((operation, url))
+        if operation != "company_profile":
+            return {"items": [], "total_results": 0}, UsageEvent("companies_house", operation, True, 1)
         return {
             "company_name": "SYNTHETIC EXAMPLE LIMITED",
             "company_number": "01234567",
@@ -376,12 +387,14 @@ def test_companies_house_profile_mapping_captures_available_fields_without_extra
     )
 
     assert calls == [
-        ("company_profile", "https://api.company-information.service.gov.uk/company/01234567")
+        ("company_profile", "https://api.company-information.service.gov.uk/company/01234567"),
+        ("company_officers", "https://api.company-information.service.gov.uk/company/01234567/officers"),
+        ("company_persons-with-significant-control", "https://api.company-information.service.gov.uk/company/01234567/persons-with-significant-control"),
     ]
-    assert len(events) == 1
+    assert len(events) == 3
     assert company["name"] == "SYNTHETIC EXAMPLE LIMITED"
     assert registry_source.canonical_url.endswith("/company/01234567")
-    assert registry_profile["data"] == {
+    assert {key: value for key, value in registry_profile["data"].items() if key != "governance"} == {
         "company_status": "active",
         "legal_form": "ltd",
         "incorporation_date": "2001-02-03",
@@ -423,6 +436,8 @@ def test_companies_house_profile_mapping_captures_available_fields_without_extra
             "officers": "https://api.company-information.service.gov.uk/company/01234567/officers",
         },
     }
+    assert registry_profile["data"]["governance"]["officers"]["status"] == "confirmed_empty"
+    assert registry_profile["data"]["governance"]["significant_control"]["status"] == "confirmed_empty"
     assert registry_profile["source"]["provider"] == "Companies House"
     assert registry_profile["source"]["canonical_url"] == registry_source.canonical_url
     assert datetime.fromisoformat(registry_profile["source"]["retrieved_at"]) is not None
@@ -430,7 +445,8 @@ def test_companies_house_profile_mapping_captures_available_fields_without_extra
 
 def test_companies_house_profile_mapping_handles_missing_null_and_malformed_fields(monkeypatch) -> None:
     async def fake_json_request(_client, *, operation, **_kwargs):
-        assert operation == "company_profile"
+        if operation != "company_profile":
+            return {"items": [], "total_results": 0}, UsageEvent("companies_house", operation, True, 1)
         return {
             "company_number": "01234567",
             "company_name": None,
@@ -452,7 +468,7 @@ def test_companies_house_profile_mapping_handles_missing_null_and_malformed_fiel
     )
 
     assert company["name"] == "SYNTHETIC EXAMPLE LIMITED"
-    assert len(events) == 1
+    assert len(events) == 3
     assert registry_profile["data"]["company_status"] is None
     assert registry_profile["data"]["legal_form"] is None
     assert registry_profile["data"]["incorporation_date"] is None
@@ -462,6 +478,176 @@ def test_companies_house_profile_mapping_handles_missing_null_and_malformed_fiel
     assert registry_profile["data"]["accounts"] is None
     assert registry_profile["data"]["confirmation_statement"] is None
     assert registry_profile["data"]["links"] == {}
+
+
+def test_governance_retrieval_paginates_with_bounded_requests_and_minimizes_personal_data(monkeypatch) -> None:
+    calls = []
+
+    async def fake_json_request(_client, *, operation, params, **_kwargs):
+        calls.append((operation, params.copy()))
+        start = int(params["start_index"])
+        if start == 0:
+            items = [
+                {
+                    "name": "Synthetic Officer",
+                    "officer_role": "director",
+                    "appointed_on": "2021-03-04",
+                    "resigned_on": None,
+                    "date_of_birth": {"month": 1, "year": 1970},
+                    "address": {"postal_code": "SENSITIVE"},
+                    "links": {"self": "/company/01234567/officers/abc", "officer.appointments": "/officers/abc/appointments"},
+                }
+            ]
+        else:
+            items = []
+        return {"items": items, "total_results": len(items)}, UsageEvent("companies_house", operation, True, 1)
+
+    monkeypatch.setattr("app.services.corporate_research._json_request", fake_json_request)
+    result, events = asyncio.run(_companies_house_governance_collection(
+        None, authorization="Basic synthetic", company_number="01234567", collection="officers"
+    ))
+
+    assert result["status"] == "complete"
+    assert result["items"] == [{
+        "name": "Synthetic Officer", "role": "director", "appointed_on": "2021-03-04",
+        "resigned_on": None, "status": "current", "official_identifier": "abc", "links": {
+            "self": "/company/01234567/officers/abc", "officer.appointments": "/officers/abc/appointments"
+        }
+    }]
+    assert "date_of_birth" not in result["items"][0] and "address" not in result["items"][0]
+    assert len(calls) == len(events) == 1
+    assert calls[0][1] == {"items_per_page": "100", "start_index": "0"}
+
+
+def test_governance_collection_caps_pages_and_reports_incomplete_retrieval(monkeypatch) -> None:
+    calls = []
+
+    async def fake_json_request(_client, *, operation, params, **_kwargs):
+        calls.append(int(params["start_index"]))
+        start = int(params["start_index"])
+        items = [{"name": f"Officer {start + index}", "officer_role": "director"} for index in range(100)]
+        return {"items": items, "total_results": 400}, UsageEvent("companies_house", operation, True, 1)
+
+    monkeypatch.setattr("app.services.corporate_research._json_request", fake_json_request)
+    result, events = asyncio.run(_companies_house_governance_collection(
+        None, authorization="Basic synthetic", company_number="01234567", collection="officers"
+    ))
+
+    assert calls == [0, 100, 200]
+    assert result["status"] == "incomplete"
+    assert result["retrieval"]["pages"] == 3
+    assert result["retrieval"]["item_count"] == 300
+    assert len(events) == 3
+
+
+def test_governance_collection_preserves_partial_data_when_later_page_is_rate_limited(monkeypatch) -> None:
+    calls = 0
+
+    async def fake_json_request(_client, *, operation, **_kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return {"items": [{"name": "Synthetic Director", "officer_role": "director"}], "total_results": 101}, UsageEvent("companies_house", operation, True, 1)
+        raise ResearchExecutionError(429, "rate_limited", [UsageEvent("companies_house", operation, False, 1, error_code="rate_limited")])
+
+    monkeypatch.setattr("app.services.corporate_research._json_request", fake_json_request)
+    result, events = asyncio.run(_companies_house_governance_collection(
+        None, authorization="Basic synthetic", company_number="01234567", collection="officers"
+    ))
+
+    assert result["status"] == "incomplete"
+    assert len(result["items"]) == 1
+    assert calls == 2
+    assert [event.succeeded for event in events] == [True, False]
+
+
+def test_psc_records_capture_control_statements_and_omit_address_and_birth_data() -> None:
+    mapped = _governance_item({
+        "kind": "persons-with-significant-control-statement",
+        "statement": "no-individual-or-entity-with-significant-control",
+        "notified_on": "2024-04-05",
+        "ceased_on": None,
+        "date_of_birth": {"month": 4, "year": 1970},
+        "address": {"postal_code": "SENSITIVE"},
+        "links": {"self": "/company/01234567/persons-with-significant-control-statements/xyz"},
+    }, "persons-with-significant-control")
+
+    assert mapped == {
+        "name": "No individual or entity with significant control has been identified",
+        "entity_type": "persons-with-significant-control-statement",
+        "natures_of_control": [],
+        "notified_on": "2024-04-05",
+        "ceased_on": None,
+        "status": "current",
+        "statement": True,
+        "statement_type": "no-individual-or-entity-with-significant-control",
+        "official_identifier": "xyz",
+        "links": {"self": "/company/01234567/persons-with-significant-control-statements/xyz"},
+    }
+
+
+def test_governance_malformed_collection_is_unavailable_and_not_confirmed_empty(monkeypatch) -> None:
+    async def fake_json_request(_client, *, operation, **_kwargs):
+        return {"items": "unexpected"}, UsageEvent("companies_house", operation, True, 1)
+
+    monkeypatch.setattr("app.services.corporate_research._json_request", fake_json_request)
+    result, events = asyncio.run(_companies_house_governance_collection(
+        None, authorization="Basic synthetic", company_number="01234567", collection="officers"
+    ))
+
+    assert result["status"] == "unavailable"
+    assert result["items"] == []
+    assert len(events) == 1 and events[0].succeeded
+
+
+def test_registry_governance_request_budget_is_six_across_both_endpoints(monkeypatch) -> None:
+    calls = []
+
+    async def fake_json_request(_client, *, operation, params=None, url, **_kwargs):
+        if operation == "company_profile":
+            return {
+                "company_number": "01234567",
+                "company_name": "Synthetic Example Limited",
+                "company_status": "active",
+                "type": "ltd",
+                "date_of_creation": "2001-02-03",
+            }, UsageEvent("companies_house", operation, True, 1)
+        assert operation in {
+            "company_officers",
+            "company_persons-with-significant-control",
+        }
+        calls.append((operation, int(params["start_index"])))
+        if operation == "company_officers":
+            items = [
+                {"name": f"Synthetic Officer {int(params['start_index']) + index}", "officer_role": "director"}
+                for index in range(100)
+            ]
+        else:
+            items = [
+                {
+                    "name": f"Synthetic Entity {int(params['start_index']) + index}",
+                    "kind": "corporate-entity-person-with-significant-control",
+                }
+                for index in range(100)
+            ]
+        return {"items": items, "total_results": 400}, UsageEvent("companies_house", operation, True, 1)
+
+    monkeypatch.setattr("app.services.corporate_research._json_request", fake_json_request)
+    settings = Settings(_env_file=None, companies_house_api_key=SecretStr("synthetic-key"))
+    _company, _source, events, _profile = asyncio.run(
+        _registry_research(
+            "Synthetic Example Limited", "GB", settings, company_number="01234567"
+        )
+    )
+
+    governance_events = [event for event in events if event.operation.startswith("company_") and event.operation != "company_profile"]
+    assert len(governance_events) == len(calls) == 6
+    assert calls == [
+        ("company_officers", 0), ("company_officers", 100), ("company_officers", 200),
+        ("company_persons-with-significant-control", 0),
+        ("company_persons-with-significant-control", 100),
+        ("company_persons-with-significant-control", 200),
+    ]
 
 
 def test_companies_house_research_stops_on_ambiguous_name(monkeypatch) -> None:

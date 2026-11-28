@@ -50,6 +50,39 @@ def test_identical_snapshots_do_not_generate_change_differences() -> None:
     assert compare_snapshots(snapshot, snapshot) == []
 
 
+def test_model_intelligence_is_not_reported_as_a_corporate_registry_change() -> None:
+    previous = {
+        "snapshot_schema_version": 7,
+        "name": "Synthetic Ltd",
+        "intelligence": {"summary": "First run"},
+    }
+    current = {
+        "snapshot_schema_version": 7,
+        "name": "Synthetic Ltd",
+        "intelligence": {"summary": "Different model wording"},
+    }
+    assert compare_snapshots(previous, current) == []
+
+
+def test_registry_field_capture_metadata_does_not_create_false_company_change() -> None:
+    previous = {
+        "snapshot_schema_version": 7,
+        "registry_profile": {
+            "data": {"sic_codes": [], "registry_field_coverage": {"sic_codes": "not_returned"}}
+        },
+    }
+    current = {
+        "snapshot_schema_version": 7,
+        "registry_profile": {
+            "data": {
+                "sic_codes": [],
+                "registry_field_coverage": {"sic_codes": "returned_without_value"},
+            }
+        },
+    }
+    assert compare_snapshots(previous, current) == []
+
+
 def test_legacy_snapshot_does_not_report_new_registry_profile_as_company_change() -> None:
     legacy = {
         "jurisdiction": "GB",

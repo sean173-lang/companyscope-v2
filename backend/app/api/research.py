@@ -261,6 +261,104 @@ def _company_payload(company: dict, registry_profile: dict[str, Any] | None = No
     }
 
 
+def _persisted_intelligence(
+    intelligence: dict[str, Any], source_rows: list[Source]
+) -> dict[str, Any]:
+    """Replace prompt indexes with workspace-scoped persisted source identifiers."""
+    persisted = json.loads(json.dumps(intelligence, ensure_ascii=False))
+    sections = (
+        "executive_summary",
+        "due_diligence_observations",
+        "governance_insights",
+        "corporate_developments",
+        "evidence_conflicts",
+        "unresolved_questions",
+        "recommended_review_steps",
+    )
+    for section in sections:
+        raw_items = persisted.get(section)
+        items = (
+            raw_items
+            if isinstance(raw_items, list)
+            else [raw_items]
+            if isinstance(raw_items, dict)
+            else []
+        )
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            indexes = item.pop("source_indexes", [])
+            quote_hashes = item.pop("quote_hashes", {})
+            anchor_ids = item.pop("evidence_anchor_ids", {})
+            field_paths = item.pop("evidence_field_paths", {})
+            evidence = []
+            if isinstance(indexes, list):
+                for index in indexes:
+                    if not isinstance(index, int) or index < 0 or index >= len(source_rows):
+                        continue
+                    source = source_rows[index]
+                    source_key = str(index)
+                    source_anchor_ids = (
+                        anchor_ids.get(source_key, []) if isinstance(anchor_ids, dict) else []
+                    )
+                    source_field_paths = (
+                        field_paths.get(source_key, []) if isinstance(field_paths, dict) else []
+                    )
+                    evidence.append(
+                        {
+                            "source_id": str(source.id),
+                            "canonical_url": source.canonical_url,
+                            "title": source.title or source.canonical_url,
+                            "publisher": source.publisher,
+                            "source_type": source.source_type,
+                            "retrieved_at": source.retrieved_at.isoformat()
+                            if source.retrieved_at
+                            else None,
+                            "quote_sha256": quote_hashes.get(str(index))
+                            if isinstance(quote_hashes, dict)
+                            else None,
+                            "evidence_anchor_ids": source_anchor_ids,
+                            "field_paths": source_field_paths,
+                        }
+                    )
+            if indexes or "evidence" not in item:
+                item["evidence"] = evidence
+    return persisted
+
+
+def _evidence_locator(finding_data: dict[str, Any], index: int) -> str:
+    parts = []
+    quote_hash = finding_data.get("quote_hashes", {}).get(index)
+    if quote_hash:
+        parts.append(f"quote-sha256:{quote_hash}")
+    anchors = finding_data.get("evidence_anchor_ids", {}).get(str(index), [])
+    if anchors:
+        parts.append("registry-anchors:" + ",".join(sorted(set(anchors))))
+    return ";".join(parts)
+
+
+def _research_report_body(material: CorporateResearchMaterial) -> str:
+    if material.analysis_mode == "registry_only_fallback":
+        return (
+            f"Registry-only fallback — AI analysis unavailable\n\n{material.summary}\n\n"
+            "Only deterministic facts mapped from captured official registry fields are included. "
+            "Registry coverage may be incomplete; qualified human review is required."
+        )
+    if material.summary_origin == "official_registry":
+        return (
+            f"Preliminary official registry summary\n\n{material.summary}\n\n"
+            "Core fields were mapped from the captured registry record. Registry coverage may be "
+            "incomplete, and completeness and legal significance require human review."
+        )
+    if material.summary_origin == "unavailable":
+        return material.summary
+    return (
+        f"Preliminary AI-generated summary\n\n{material.summary}\n\n"
+        "The summary has not been semantically verified. Findings require qualified human "
+        "verification before legal reliance."
+    )
+
+
 def _persist_research(
     context: WorkspaceContext,
     material: CorporateResearchMaterial,
@@ -338,7 +436,7 @@ def _persist_research(
                 reasoning=finding_data["reasoning"],
                 sources=[source_ids[index] for index in referenced],
                 source_locators={
-                    source_ids[index]: f"quote-sha256:{finding_data['quote_hashes'][index]}"
+                    source_ids[index]: _evidence_locator(finding_data, index)
                     for index in referenced
                 },
             ),
@@ -357,6 +455,7 @@ def _persist_research(
         ),
         "source_urls": [source.canonical_url for source in material.sources],
         "registry_profile": material.registry_profile,
+        "intelligence": _persisted_intelligence(material.intelligence, source_rows),
         "analysis_quality": {
             "summary_semantic_support": "not_assessed",
             "human_verification": "pending",
@@ -388,11 +487,7 @@ def _persist_research(
         if change_record is not None:
             context.session.add(change_record)
 
-    report_body = (
-        f"Preliminary AI-generated summary\n\n{material.summary}\n\n"
-        "The summary has not been semantically verified. Findings require qualified human "
-        "verification before legal reliance."
-    )
+    report_body = _research_report_body(material)
     report = report_repository.create(
         session,
         context.workspace_id,
@@ -510,7 +605,7 @@ async def run_corporate_research(
                     source_id=source_rows[index].id,
                     canonical_url=source_rows[index].canonical_url,
                     title=source_rows[index].title or source_rows[index].canonical_url,
-                    locator=f"quote-sha256:{finding_data['quote_hashes'][index]}",
+                    locator=_evidence_locator(finding_data, index),
                 )
                 for index in finding_data["source_indexes"]
             ],
@@ -525,6 +620,7 @@ async def run_corporate_research(
         report_version=report.version,
         summary=material.summary,
         summary_semantic_support="not_assessed",
+        intelligence=snapshot.data.get("intelligence", {}),
         sources=[
             CorporateSourceResponse(
                 id=source.id,
@@ -554,6 +650,14 @@ async def run_corporate_research(
         ],
         langsmith_trace_submitted=material.trace_submitted,
         langsmith_trace_id=material.trace_id,
+        review_notice=(
+            "Registry-only fallback; AI analysis could not be validated. Captured registry data "
+            "may be incomplete; qualified human review is required."
+            if material.analysis_mode == "registry_only_fallback"
+            else (
+                "AI-generated research requires qualified human verification before legal reliance."
+            )
+        ),
     )
 
 

@@ -41,8 +41,65 @@ function reportSummary(body: string | undefined) {
   if (!body) return null
   return body
     .replace(/^Preliminary AI-generated summary\s*\n\n/i, '')
+    .replace(/^Preliminary official registry summary\s*\n\n/i, '')
+    .replace(/^Registry-only fallback — AI analysis unavailable\s*\n\n/i, '')
+    .replace(/\n\nCore fields were mapped from the captured registry record\.[\s\S]*$/i, '')
+    .replace(/\n\nOnly deterministic facts mapped from captured official registry fields are included\.[\s\S]*$/i, '')
     .replace(/\n\n(?:The summary has not been semantically verified\. )?Findings require qualified human verification before legal reliance\.?\s*$/i, '')
     .trim() || null
+}
+
+function intelligenceValue(snapshot: Snapshot | undefined) {
+  const value = objectValue(snapshot?.data.intelligence)
+  return value?.intelligence_schema_version === 1 ? value : null
+}
+
+function intelligenceItems(value: unknown): RecordMap[] {
+  return Array.isArray(value) ? value.filter((item): item is RecordMap => Boolean(item) && typeof item === 'object') : []
+}
+
+function intelligenceEvidence(value: unknown) {
+  return Array.isArray(value) ? value.filter((item): item is RecordMap => Boolean(item) && typeof item === 'object') : []
+}
+
+function intelligenceTexts(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+}
+
+function IntelligenceEvidence({ value }: { value: unknown }) {
+  const evidence = intelligenceEvidence(value)
+  if (!evidence.length) return <small className="cs-intelligence-no-evidence">No validated source reference was retained for this item.</small>
+  return <div className="cs-intelligence-evidence">{evidence.map((source, index) => {
+    const url = typeof source.canonical_url === 'string' && /^https?:\/\//i.test(source.canonical_url) ? source.canonical_url : null
+    const title = String(source.title || source.source_id || 'Evidence source')
+    return url
+      ? <a href={url} key={`${String(source.source_id || index)}-${index}`} target="_blank" rel="noreferrer">Evidence · {title}</a>
+      : <small key={`${String(source.source_id || index)}-${index}`}>Evidence source unavailable in this report</small>
+  })}</div>
+}
+
+function IntelligenceItemView({ item }: { item: RecordMap }) {
+  const reviewState = typeof item.verification_state === 'string' ? item.verification_state : 'analysis'
+  return <article className="cs-intelligence-item">
+    <div><strong>{String(item.title || 'Research observation')}</strong><span>AI interpretation · {reviewState} · {String(item.priority || 'review')} priority</span></div>
+    <p>{String(item.detail || '')}</p>
+    <IntelligenceEvidence value={item.evidence} />
+    {Boolean(item.reasoning) && <details><summary>Supporting analysis</summary><small>{String(item.reasoning)}</small></details>}
+  </article>
+}
+
+function IntelligenceCoverage({ intelligence }: { intelligence: RecordMap }) {
+  const coverage = objectValue(intelligence.coverage)
+  const omissions = objectValue(intelligence.context_omissions)
+  const profileFields = objectValue(coverage?.registry_profile_fields)
+  const coverageRows = Object.entries(coverage || {}).filter((entry): entry is [string, RecordMap] => Boolean(entry[1]) && typeof entry[1] === 'object')
+  const omissionRows = Object.entries(omissions || {})
+  if (!coverageRows.length && !omissionRows.length && !profileFields) return null
+  return <section className="cs-intelligence-limitations"><h5>Coverage and context</h5>
+    {coverageRows.map(([key, value]) => <small key={key}>{key.replaceAll('_', ' ')} · {String(value.status || 'unknown')} · {String(value.captured_count ?? 0)} captured{value.reported_total !== null && value.reported_total !== undefined ? ` of ${String(value.reported_total)} reported` : ''}{Number(value.omitted_for_analysis || 0) > 0 ? ` · ${String(value.omitted_for_analysis)} omitted from analysis context` : ''}</small>)}
+    {Object.entries(profileFields || {}).map(([key, value]) => <small key={`field-${key}`}>{key.replaceAll('_', ' ')} · {String(value).replaceAll('_', ' ')}</small>)}
+    {omissionRows.map(([key, value]) => <small key={`omission-${key}`}>{key.replaceAll('_', ' ')} · {typeof value === 'number' ? `${value} omitted to fit the context budget` : String(value)}</small>)}
+  </section>
 }
 
 function governanceControlLabel(value: unknown) {
@@ -282,6 +339,14 @@ function OverviewTab({ profile, snapshot, onNavigate }: { profile: CompanyProfil
   const currentControls = controls.filter((item) => item.status === 'current' && item.statement !== true).length
   const latestReport = profile.reports[0]
   const summary = reportSummary(latestReport?.body)
+  const intelligence = intelligenceValue(snapshot)
+  const sourcesById = new Map(profile.sources.map((source) => [source.id, source]))
+  const intelligenceSections = [
+    { key: 'due_diligence_observations', label: 'Due diligence priorities' },
+    { key: 'corporate_developments', label: 'Corporate developments' },
+    { key: 'unresolved_questions', label: 'Open questions' },
+    { key: 'recommended_review_steps', label: 'Recommended review steps' },
+  ].map((section) => ({ ...section, items: intelligenceItems(intelligence?.[section.key]) }))
   const address = profile.registered_address ? Object.values(profile.registered_address).filter((value): value is string => typeof value === 'string' && value.length > 0).join(', ') : ''
   const unavailableSources = profile.sources.filter((source) => source.availability_status === 'unavailable').length
   const uncheckedSources = profile.sources.filter((source) => source.availability_status === 'unchecked').length
@@ -292,8 +357,8 @@ function OverviewTab({ profile, snapshot, onNavigate }: { profile: CompanyProfil
     <div className="cs-overview-identity"><div className="cs-overview-monogram"><Building2 size={20} /></div><div><h4>{profile.name}</h4><p>{profile.jurisdiction} · Company number {profile.register_id} · {profile.legal_form || 'Legal form not recorded'}</p>{address && <small>Registered office · {address}</small>}</div><span className={`cs-overview-status ${profile.status?.toLowerCase() === 'active' ? 'active' : ''}`}>{profile.status || 'Status not reported'}</span></div>
     <div className="cs-overview-metrics"><div><span>Current officers</span><strong>{governanceCountLabel(officerCollection, currentOfficers)}</strong></div><div><span>Reported controllers</span><strong>{governanceCountLabel(controlCollection, currentControls)}</strong></div><div><span>Latest snapshot</span><strong>{snapshot ? `v${snapshot.version}` : 'Unavailable'}</strong></div><div><span>Evidence sources</span><strong>{profile.sources.length}</strong></div></div>
     <div className="cs-overview-columns">
-      <section className="cs-overview-summary"><div className="cs-profile-section-heading compact"><div><span className="cs-kicker">LATEST RESEARCH</span><h4>{latestReport?.title || 'Research summary'}</h4></div><span>{latestReport ? timeLabel(latestReport.generated_at) : 'No report'}</span></div>{summary ? <p>{summary}</p> : <div className="cs-empty-note">No saved research summary is available for this company.</div>}<div className="cs-summary-disclaimer"><span>AI-generated summary · Human review required.</span><small>Semantic support is not assessed; quote matching alone does not establish that evidence entails a claim.</small></div><button className="cs-inline-link" type="button" onClick={() => onNavigate('history')}>View reports and history <ArrowUpRight size={13} /></button></section>
-      <section className="cs-overview-findings"><div className="cs-profile-section-heading compact"><div><span className="cs-kicker">REVIEW PRIORITIES</span><h4>Recent findings</h4></div><span>{profile.findings.length} recorded</span></div>{profile.findings.length ? <div className="cs-overview-finding-list">{profile.findings.slice(0, 3).map((finding) => <article key={finding.id}><span className={`cs-verification ${finding.verification_state}`}>{finding.verification_state}</span><strong>{finding.claim}</strong><small>{finding.evidence.length} linked source{finding.evidence.length === 1 ? '' : 's'}</small></article>)}</div> : <div className="cs-empty-note">No findings are recorded in this profile.</div>}</section>
+      <section className="cs-overview-summary"><div className="cs-profile-section-heading compact"><div><span className="cs-kicker">LATEST RESEARCH</span><h4>{latestReport?.title || 'Research summary'}</h4></div><span>{latestReport ? timeLabel(latestReport.generated_at) : 'No report'}</span></div>{summary ? <p>{summary}</p> : <div className="cs-empty-note">No saved research summary is available for this company.</div>}{Boolean(intelligence?.executive_summary) && <IntelligenceEvidence value={objectValue(intelligence?.executive_summary)?.evidence} />}<div className="cs-summary-disclaimer"><span>{intelligence?.analysis_mode === 'registry_only_fallback' ? 'Registry-only fallback · AI analysis unavailable · Human review required.' : objectValue(intelligence?.executive_summary)?.origin === 'official_registry' ? 'Official registry observations · Human review required.' : objectValue(intelligence?.executive_summary)?.origin === 'unavailable' ? 'Summary unavailable · no citable evidence.' : 'AI-generated summary · Human review required.'}</span><small>Semantic support is not assessed; quote matching alone does not establish that evidence entails a claim.</small></div><button className="cs-inline-link" type="button" onClick={() => onNavigate('history')}>View reports and history <ArrowUpRight size={13} /></button>{intelligence && intelligenceSections.some((section) => section.items.length > 0) && <div className="cs-intelligence-highlights">{intelligenceSections.filter((section) => section.items.length).map((section) => <section key={section.key}><h5>{section.label}</h5>{section.items.slice(0, 2).map((item, index) => <IntelligenceItemView item={item} key={`${section.key}-${index}`} />)}</section>)}</div>}{intelligence && <details className="cs-intelligence-full"><summary>Supporting intelligence and limitations</summary>{(['governance_insights', 'evidence_conflicts'] as const).map((key) => { const items = intelligenceItems(intelligence[key]); return items.length ? <section key={key}><h5>{key.replaceAll('_', ' ')}</h5>{items.map((item, index) => <IntelligenceItemView item={item} key={`${key}-${index}`} />)}</section> : null })}{[...intelligenceItems(intelligence.due_diligence_observations).slice(2), ...intelligenceItems(intelligence.corporate_developments).slice(2), ...intelligenceItems(intelligence.unresolved_questions).slice(2)].length > 0 && <section><h5>Additional observations</h5>{[...intelligenceItems(intelligence.due_diligence_observations).slice(2), ...intelligenceItems(intelligence.corporate_developments).slice(2), ...intelligenceItems(intelligence.unresolved_questions).slice(2)].map((item, index) => <IntelligenceItemView item={item} key={`additional-${index}`} />)}</section>}<IntelligenceCoverage intelligence={intelligence} />{intelligenceTexts(intelligence.coverage_limitations).length > 0 && <section className="cs-intelligence-limitations"><h5>Coverage limitations</h5>{intelligenceTexts(intelligence.coverage_limitations).map((item, index) => <small key={index}>{item}</small>)}</section>}{intelligenceTexts(intelligence.analysis_limitations).length > 0 && <section className="cs-intelligence-limitations"><h5>Analysis limitations</h5>{intelligenceTexts(intelligence.analysis_limitations).map((item, index) => <small key={index}>{item}</small>)}</section>}</details>}</section>
+      <section className="cs-overview-findings"><div className="cs-profile-section-heading compact"><div><span className="cs-kicker">REVIEW PRIORITIES</span><h4>Key findings</h4></div><span>{profile.findings.length} recorded</span></div>{profile.findings.length ? <div className="cs-overview-finding-list">{profile.findings.slice(0, 3).map((finding) => <article key={finding.id}><span className={`cs-verification ${finding.verification_state}`}>{finding.verification_state}</span><strong>{finding.claim}</strong>{finding.evidence.some((reference) => sourcesById.get(reference.source_id)?.source_type === 'official_registry') && <span className="cs-registry-fact-label">Official registry observation</span>}<small>{finding.evidence.length} linked source{finding.evidence.length === 1 ? '' : 's'}</small>{finding.evidence.length > 0 && <IntelligenceEvidence value={finding.evidence.map((reference) => { const source = sourcesById.get(reference.source_id); return { source_id: reference.source_id, title: source?.title || undefined, canonical_url: source?.canonical_url || undefined } })} />}{finding.reasoning && <details className="cs-finding-analysis"><summary>Supporting analysis</summary><p>{finding.reasoning}</p></details>}</article>)}</div> : <div className="cs-empty-note">No findings are recorded in this profile.</div>}</section>
     </div>
     <div className="cs-overview-limits"><ShieldAlert size={15} /><span><strong>Evidence limitations</strong>{' '}{unavailableSources} unavailable and {uncheckedSources} unchecked sources; quote matching alone does not establish that evidence entails a claim. All findings require human review.</span><button className="cs-inline-link" type="button" onClick={() => onNavigate('evidence')}>Inspect evidence <ArrowUpRight size={13} /></button></div>
     {!statusKnown && <p className="cs-overview-coverage-note">Governance coverage is not available in this snapshot. View the Governance tab for capture details.</p>}

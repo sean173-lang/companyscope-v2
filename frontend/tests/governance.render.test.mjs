@@ -83,6 +83,35 @@ test('profile renders only navigation and overview by default, with dedicated in
   assert.ok(!markup.includes('Research and company history'))
 })
 
+test('overview presents evidence-linked intelligence and expandable supporting analysis', () => {
+  const snapshot = { id: 'intelligence-1', version: 8, captured_at: '2026-11-28T12:00:00Z', data: { intelligence: {
+    intelligence_schema_version: 1,
+    analysis_mode: 'registry_only_fallback',
+    executive_summary: { text: 'Summary', evidence: [{ source_id: 'registry-source-id', title: 'Official register', canonical_url: 'https://registry.example/company/1' }] },
+    due_diligence_observations: [{ title: 'Review filing', detail: 'A recent filing warrants review.', priority: 'high', verification_state: 'unverified', evidence: [{ source_id: 'registry-source-id', title: 'Official register', canonical_url: 'https://registry.example/company/1' }], reasoning: 'Supporting record explanation.' }],
+    corporate_developments: [{ title: 'Director appointed', detail: 'A director appointment appears in the captured register.', priority: 'medium', evidence: [{ source_id: 'registry-source-id', title: 'Official register', canonical_url: 'https://registry.example/company/1' }] }],
+    unresolved_questions: [{ title: 'Document review needed', detail: 'The filed document has not been analyzed.', priority: 'routine', evidence: [] }],
+    governance_insights: [{ title: 'Governance continuity', detail: 'A governance observation.', priority: 'routine', evidence: [] }],
+    evidence_conflicts: [], recommended_review_steps: [{ title: 'Inspect filing', detail: 'Review the filed document.', priority: 'medium', evidence: [] }],
+    coverage_limitations: ['Charges coverage is unavailable.'],
+    analysis_limitations: ['Semantic support was not assessed.'],
+    coverage: { registry_profile_fields: { sic_codes: 'returned_without_value' } },
+  } } }
+  const profile = {
+    id: 'company-intel', name: 'Synthetic Intelligence Limited', jurisdiction: 'GB', register_id: '01234567',
+    legal_form: 'ltd', status: 'active', incorporation_date: null, last_researched_at: null,
+    latest_snapshot_version: 8, latest_snapshot_at: snapshot.captured_at, registered_address: null,
+    snapshots: [snapshot], research_runs: [], sources: [{ id: 'registry-source-id', source_type: 'official_registry', canonical_url: 'https://registry.example/company/1', title: 'Official register' }], findings: [{ id: 'finding-1', claim: 'The selected registered name is on file.', category: 'identity', verification_state: 'supported', confidence: null, reasoning: null, evidence: [{ source_id: 'registry-source-id', locator: 'registry-anchors:registry.identity.legal_name' }] }], reports: [], changes: [],
+  }
+  const markup = renderToStaticMarkup(React.createElement(ProfilePanel, { profile, onClose() {} }))
+  for (const text of ['Review filing', 'Director appointed', 'Document review needed', 'Inspect filing', 'Registry-only fallback · AI analysis unavailable · Human review required.', 'Supporting intelligence and limitations', 'Supporting record explanation', 'Charges coverage is unavailable.', 'Semantic support was not assessed.', 'Evidence · Official register', 'Official registry observation', 'AI interpretation', 'sic codes · returned without value']) {
+    assert.ok(markup.includes(text), `Expected executive briefing to include ${text}`)
+  }
+  assert.ok(markup.includes('href="https://registry.example/company/1"'))
+  assert.ok(markup.indexOf('Inspect filing') < markup.indexOf('Supporting intelligence and limitations'))
+  assert.ok(!markup.includes('cs-intelligence-full" open'))
+})
+
 test('filings tab summarizes exact coverage, explains activity and verifies official link destinations', () => {
   const profile = {
     id: 'company-4', name: 'Synthetic Filings Limited', jurisdiction: 'GB', register_id: '01234567',

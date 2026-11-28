@@ -148,7 +148,11 @@ export default function CompanyWorkspace({ token, workspaceId, mode, onStartRese
         confirm_external_request: true,
       }, (next) => setProgress((items) => [...items, next]))
       setSummary(result.summary)
-      setReportNotice('Your research report is ready.')
+      setReportNotice(
+        result.intelligence.analysis_mode === 'registry_only_fallback'
+          ? 'Registry-only fallback · AI analysis unavailable'
+          : 'Your research report is ready.',
+      )
       await refreshCompanies()
       await openProfile(result.company_id)
     } catch (error) {
@@ -246,7 +250,7 @@ export default function CompanyWorkspace({ token, workspaceId, mode, onStartRese
         {researching && <div className="cs-progress" role="status" aria-live="polite"><div className="cs-progress-head"><span><Activity size={15} /> Live backend events</span><button type="button" onClick={onOpenGame}>Take a billable break <ArrowUpRight size={12} /></button></div><div className="cs-progress-stages">{['registry', 'public_sources', 'structured_analysis', 'persistence'].map((stage) => {
           const event = progressByStage.get(stage)
           const state = event?.state || 'waiting'
-          return <div className={`cs-progress-stage ${state}`} key={stage}><i /> <span>{stageNames[stage]}</span><b>{state === 'waiting' ? 'Waiting for backend' : state === 'running' ? 'In progress' : state === 'completed' ? 'Complete' : 'Failed'}{event?.result_count !== undefined ? ` · ${event.result_count} items` : ''}{event?.finding_count !== undefined ? ` · ${event.finding_count} claims` : ''}</b></div>
+          return <div className={`cs-progress-stage ${state}`} key={stage}><i /> <span>{stageNames[stage]}</span><b>{state === 'waiting' ? 'Waiting for backend' : state === 'running' ? 'In progress' : state === 'completed_with_fallback' ? 'AI unavailable · registry-only fallback' : state === 'completed' ? 'Complete' : 'Failed'}{event?.result_count !== undefined ? ` · ${event.result_count} items` : ''}{event?.finding_count !== undefined ? ` · ${event.finding_count} claims` : ''}</b></div>
         })}</div></div>}
         {researchError && <div className="cs-inline-error" role="alert">{researchError}</div>}
         {summary && <div className="cs-result-summary" role="status" aria-live="polite"><span className="cs-kicker">{reportNotice || 'SAVED RESEARCH SUMMARY'}</span><p>{summary}</p></div>}

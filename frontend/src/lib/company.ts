@@ -45,6 +45,7 @@ export type ResearchResponse = {
   report_version: number
   summary: string
   summary_semantic_support: 'not_assessed'
+  intelligence: Record<string, unknown>
   sources: { id: string; canonical_url: string; title: string; publisher: string | null; source_type: string; retrieved_at: string }[]
   findings: { id: string; claim: string; category: string; verification_state: 'supported' | 'conflicting' | 'unverified' | 'inference'; confidence: number | null; reasoning: string | null; evidence_quality?: Record<string, string | number> | null; evidence: { source_id: string; canonical_url: string; title: string; locator: string | null }[] }[]
   usage: { provider: string; operation: string; succeeded: boolean; latency_ms: number; usage_unit: string | null; usage_quantity: number | null; input_tokens: number | null; output_tokens: number | null; estimated_cost: number | null; error_code: string | null }[]
@@ -55,7 +56,7 @@ export type ResearchResponse = {
   review_notice: string
 }
 
-export type ResearchProgress = { stage: string; state: 'running' | 'completed' | 'failed'; result_count?: number; finding_count?: number }
+export type ResearchProgress = { stage: string; state: 'running' | 'completed' | 'completed_with_fallback' | 'failed'; result_count?: number; finding_count?: number; analysis_mode?: string }
 
 const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8011/api/v1').replace(/\/$/, '')
 

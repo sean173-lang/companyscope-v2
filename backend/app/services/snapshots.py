@@ -68,11 +68,20 @@ def compare_snapshots(
     # Per-run AI evidence quality is evaluation metadata, not a corporate change.
     comparable_previous.pop("analysis_quality", None)
     comparable_current.pop("analysis_quality", None)
+    # Model-generated executive analysis is recorded for briefing and audit, not
+    # a deterministic change to the company's registry state.
+    comparable_previous.pop("intelligence", None)
+    comparable_current.pop("intelligence", None)
     for comparable in (comparable_previous, comparable_current):
         registry_profile = comparable.get("registry_profile")
         if isinstance(registry_profile, dict):
             profile_data = dict(registry_profile)
             profile_data.pop("source", None)
+            data = profile_data.get("data")
+            if isinstance(data, dict):
+                data = dict(data)
+                data.pop("registry_field_coverage", None)
+                profile_data["data"] = data
             comparable["registry_profile"] = profile_data
     # Older snapshots predate the enriched registry section. Its first appearance
     # is additional coverage, not evidence that the company itself changed.

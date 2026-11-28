@@ -1,0 +1,120 @@
+{
+  "execution_status": "verified",
+  "verified_at": "2026-11-28T07:57:24.353127+00:00",
+  "company_id": "3a36e1e5-bc22-4e7c-92f9-65c6c4164db3",
+  "research_run_id": "c9924151-24fb-4a73-86cb-3f613bc17714",
+  "snapshot_id": "7e6e122b-c707-403f-9686-d3bb52c8c962",
+  "report_id": "235bbc6d-d19b-4cd2-bee3-0eb7ccd399e0",
+  "report_version": 2,
+  "source_count": 6,
+  "sources": [
+    {
+      "canonical_url": "https://find-and-update.company-information.service.gov.uk/company/00445790",
+      "publisher": "Companies House"
+    },
+    {
+      "canonical_url": "https://www.lookupcompany.co.uk/company/00445790",
+      "publisher": "lookupcompany.co.uk"
+    },
+    {
+      "canonical_url": "https://www.spark-intel.co.uk/companies/tesco",
+      "publisher": "spark-intel.co.uk"
+    },
+    {
+      "canonical_url": "https://b2bhint.com/ar/company/gb/tesco-plc--00445790",
+      "publisher": "b2bhint.com"
+    },
+    {
+      "canonical_url": "https://www.tescoplc.com",
+      "publisher": "tescoplc.com"
+    },
+    {
+      "canonical_url": "https://find-and-update.company-information.service.gov.uk/company/00445790/more",
+      "publisher": "find-and-update.company-information.service.gov.uk"
+    }
+  ],
+  "finding_count": 5,
+  "verification_state_counts": {
+    "supported": 3,
+    "unverified": 2
+  },
+  "api_usage": [
+    {
+      "provider": "companies_house",
+      "operation": "company_profile",
+      "succeeded": true,
+      "latency_ms": 185,
+      "input_tokens": null,
+      "output_tokens": null,
+      "estimated_cost": null
+    },
+    {
+      "provider": "tavily",
+      "operation": "public_web_search",
+      "succeeded": true,
+      "latency_ms": 1114,
+      "input_tokens": null,
+      "output_tokens": null,
+      "estimated_cost": null
+    },
+    {
+      "provider": "openai",
+      "operation": "structured_analysis",
+      "succeeded": true,
+      "latency_ms": 11697,
+      "input_tokens": 2109,
+      "output_tokens": 693,
+      "estimated_cost": null
+    }
+  ],
+  "persistence": {
+    "verified": true,
+    "workspace_id": "de730c5b-453d-4eae-8727-2ab0a8bf0c35",
+    "research_run_id": "c9924151-24fb-4a73-86cb-3f613bc17714",
+    "counts": {
+      "company": 1,
+      "snapshot": 1,
+      "source": 6,
+      "finding": 5,
+      "finding_source": 3,
+      "report": 1,
+      "report_finding": 5,
+      "api_usage": 3
+    },
+    "usage": [
+      {
+        "provider": "companies_house",
+        "operation": "company_profile",
+        "succeeded": true,
+        "latency_ms": 185,
+        "input_tokens": null,
+        "output_tokens": null,
+        "estimated_cost": null
+      },
+      {
+        "provider": "tavily",
+        "operation": "public_web_search",
+        "succeeded": true,
+        "latency_ms": 1114,
+        "input_tokens": null,
+        "output_tokens": null,
+        "estimated_cost": null
+      },
+      {
+        "provider": "openai",
+        "operation": "structured_analysis",
+        "succeeded": true,
+        "latency_ms": 11697,
+        "input_tokens": 2109,
+        "output_tokens": 693,
+        "estimated_cost": null
+      }
+    ]
+  },
+  "langsmith_trace_verified": false,
+  "langsmith_trace_id": null,
+  "human_review_required": true,
+  "legal_reliance_permitted": false,
+  "credentials_or_tokens_saved": false,
+  "raw_source_content_saved": false
+}

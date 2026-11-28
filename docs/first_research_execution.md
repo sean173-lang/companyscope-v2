@@ -138,9 +138,9 @@ The backend's established local port is **8011**. The workflow HTTP Request node
 2. Verify `http://127.0.0.1:8011/api/v1/health` and `http://127.0.0.1:8011/docs` locally.
 3. Import `n8n/workflow.json` into the existing local n8n profile and activate that workflow. The runner uses the production webhook at `http://127.0.0.1:5678/webhook/companyscope/round1/research`; it deliberately rejects `/webhook-test/` because a prior manual execution retained a consumed capability. For a remote n8n endpoint, use the same production webhook path over HTTPS.
 
-## Reproducible Tesco PLC test
+## Reproducible Tesco PLC regression execution
 
-This test makes real Companies House, Tavily, and OpenAI requests and may consume quota or incur charges. It requires the listed credentials, the signed-in user's active workspace membership, Alembic head `20261128_04`, FastAPI on port 8011, and the activated n8n production webhook. The script reads the Supabase URL and public publishable key from `frontend/.env`, prompts for the account email and hidden application password, and obtains a user access token directly from Supabase Auth. It checks membership in the fixed workspace `de730c5b-453d-4eae-8727-2ab0a8bf0c35` through authenticated FastAPI before proceeding. The password and user JWT remain in the runner process; FastAPI issues an opaque two-minute single-use capability bound to the user, workspace and selected Tesco PLC / `00445790` / GB registry identity. Only that capability is sent to n8n, never the Supabase JWT. The runner requires the exact typed confirmation `RUN TESCO PLC RESEARCH` before requesting the grant.
+The reusable runner accepts a company name or Companies House registration number, displays returned registry candidates, requires explicit entity selection, and then requires the exact registration-specific phrase `RUN RESEARCH <registration-number>` before requesting the grant. For detailed use, including arbitrary-company examples and the current GB-only registry candidate endpoint scope, see [`docs/e2e_research_runner.md`](e2e_research_runner.md). A historical Tesco execution is documented in the evidence sections below; no run occurs merely by reading or preparing these instructions.
 
 With FastAPI running on port 8011 and the n8n production workflow activated, run from the repository root:
 

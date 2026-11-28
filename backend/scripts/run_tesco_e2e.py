@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the explicitly confirmed Tesco PLC research flow through local n8n."""
+"""Run explicitly confirmed Companies House research through local n8n."""
 
 from __future__ import annotations
 
@@ -26,7 +26,8 @@ API_BASE_URL = "http://127.0.0.1:8011/api/v1"
 WORKSPACE_ID = "de730c5b-453d-4eae-8727-2ab0a8bf0c35"
 WORKSPACE_PREFLIGHT_URL = f"{API_BASE_URL}/integrations/workspaces"
 GRANT_URL = f"{API_BASE_URL}/research/execution-grants"
-RESEARCH_BODY = {
+REGISTRY_SEARCH_URL = f"{API_BASE_URL}/registry/companies"
+TESCO_RESEARCH_BODY = {
     "company_name": "Tesco PLC",
     "company_number": "00445790",
     "jurisdiction": "GB",
@@ -133,7 +134,97 @@ def verify_workspace(client: httpx.Client, access_token: str) -> bool:
         raise RuntimeError("Authenticated backend returned an invalid workspace response") from None
 
 
-def issue_execution_grant(client: httpx.Client, access_token: str) -> str:
+def search_registry_candidates(
+    client: httpx.Client, access_token: str, query: str
+) -> list[dict[str, Any]]:
+    """Search authenticated Companies House candidates without starting research."""
+    normalized_query = query.strip()
+    if len(normalized_query) < 2 or len(normalized_query) > 200:
+        raise ValueError("Enter a company name or registration number (2–200 characters).")
+    try:
+        response = client.get(
+            REGISTRY_SEARCH_URL,
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "X-Workspace-ID": WORKSPACE_ID,
+            },
+            params={"query": normalized_query},
+            timeout=15.0,
+        )
+    except httpx.HTTPError:
+        raise RuntimeError(
+            "Companies House candidate search failed; verify the API is running"
+        ) from None
+    if response.status_code != 200:
+        raise RuntimeError(f"Companies House candidate search failed (HTTP {response.status_code})")
+    try:
+        payload = response.json()
+        candidates = payload.get("candidates") if isinstance(payload, dict) else None
+    except (ValueError, AttributeError):
+        candidates = None
+    if not isinstance(candidates, list):
+        raise RuntimeError("Backend returned an invalid registry candidate response")
+    valid = []
+    for candidate in candidates:
+        if not isinstance(candidate, dict):
+            continue
+        name = candidate.get("official_name")
+        number = candidate.get("registration_number")
+        if (
+            isinstance(name, str)
+            and name.strip()
+            and isinstance(number, str)
+            and re.fullmatch(r"[A-Za-z0-9]{1,16}", number)
+        ):
+            valid.append(
+                {
+                    "official_name": name.strip(),
+                    "registration_number": number.upper(),
+                    "jurisdiction": "GB",
+                    "registered_address": candidate.get("registered_address"),
+                    "company_status": candidate.get("company_status"),
+                    "incorporation_date": candidate.get("incorporation_date"),
+                }
+            )
+    return valid
+
+
+def select_registry_candidate(
+    candidates: list[dict[str, Any]], selection: str
+) -> dict[str, Any] | None:
+    """Select only a displayed candidate by its list number or exact registration ID."""
+    normalized = selection.strip()
+    matches = [
+        candidate
+        for candidate in candidates
+        if candidate["registration_number"].casefold() == normalized.casefold()
+    ]
+    if len(matches) == 1:
+        return matches[0]
+    if normalized.isdecimal():
+        index = int(normalized) - 1
+        return candidates[index] if 0 <= index < len(candidates) else None
+    return None
+
+
+def research_request_for_candidate(candidate: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "company_name": candidate["official_name"],
+        "company_number": candidate["registration_number"],
+        "jurisdiction": "GB",
+        "confirm_external_request": True,
+    }
+
+
+def research_confirmation_phrase(candidate: dict[str, Any]) -> str:
+    return f"RUN RESEARCH {candidate['registration_number']}"
+
+
+def issue_execution_grant(
+    client: httpx.Client,
+    access_token: str,
+    research_body: dict[str, Any] | None = None,
+) -> str:
     """Ask FastAPI to bind a short-lived capability to the authenticated workspace."""
     try:
         response = client.post(
@@ -143,7 +234,7 @@ def issue_execution_grant(client: httpx.Client, access_token: str) -> str:
                 "X-Workspace-ID": WORKSPACE_ID,
                 "Content-Type": "application/json",
             },
-            json=RESEARCH_BODY,
+            json=research_body or TESCO_RESEARCH_BODY,
             timeout=15.0,
         )
     except httpx.HTTPError:
@@ -493,9 +584,14 @@ def sanitized_evidence(payload: dict[str, Any], persistence: dict[str, Any]) -> 
     }
 
 
-def save_execution_evidence(evidence: dict[str, Any]) -> Path:
+def save_execution_evidence(evidence: dict[str, Any], registration_number: str) -> Path:
     EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
-    output_path = EVIDENCE_DIR / f"tesco_plc_{datetime.now(UTC):%Y%m%dT%H%M%SZ}.json"
+    safe_number = re.sub(r"[^A-Za-z0-9]", "", registration_number).lower()
+    if not safe_number:
+        raise ValueError("A valid registration number is required for evidence naming")
+    output_path = EVIDENCE_DIR / (
+        f"companyscope_gb_{safe_number}_{datetime.now(UTC):%Y%m%dT%H%M%SZ}.json"
+    )
     temporary_path = output_path.with_suffix(".json.tmp")
     temporary_path.write_text(json.dumps(evidence, indent=2, ensure_ascii=False) + "\n")
     os.replace(temporary_path, output_path)
@@ -505,6 +601,10 @@ def save_execution_evidence(evidence: dict[str, Any]) -> Path:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--webhook-url", default=DEFAULT_WEBHOOK)
+    parser.add_argument(
+        "--company-query",
+        help="Company name or Companies House registration number; prompts when omitted",
+    )
     args = parser.parse_args()
     try:
         webhook_url = validate_webhook_url(args.webhook_url)
@@ -512,6 +612,16 @@ def main() -> int:
     except (ValueError, OSError):
         print(
             "Supabase or n8n configuration is invalid; check frontend/.env and the webhook URL.",
+            file=sys.stderr,
+        )
+        return 2
+
+    company_query = (
+        args.company_query or input("Company name or UK registration number: ")
+    ).strip()
+    if len(company_query) < 2 or len(company_query) > 200:
+        print(
+            "Enter a company name or registration number between 2 and 200 characters.",
             file=sys.stderr,
         )
         return 2
@@ -545,15 +655,54 @@ def main() -> int:
                 )
                 return 2
 
-            confirmation = input(
-                "This will make paid provider requests. Type RUN TESCO PLC RESEARCH to continue: "
+            try:
+                candidates = search_registry_candidates(client, access_token, company_query)
+            except (RuntimeError, ValueError) as exc:
+                print(str(exc), file=sys.stderr)
+                return 2
+            if not candidates:
+                print("Companies House returned no matching registry candidates.", file=sys.stderr)
+                return 1
+
+            print("\nCompanies House candidates:")
+            for number, candidate in enumerate(candidates, start=1):
+                print(
+                    f"{number}. {candidate['official_name']} · "
+                    f"{candidate['registration_number']} · {candidate['jurisdiction']}"
+                )
+                address = candidate.get("registered_address")
+                status = candidate.get("company_status")
+                incorporation_date = candidate.get("incorporation_date")
+                if address:
+                    print(f"   Registered address: {address}")
+                if status:
+                    print(f"   Status: {status}")
+                if incorporation_date:
+                    print(f"   Incorporated: {incorporation_date}")
+            selection = input(
+                "Select the exact entity by list number or registration number: "
             )
-            if confirmation != "RUN TESCO PLC RESEARCH":
+            candidate = select_registry_candidate(candidates, selection)
+            if candidate is None:
+                print("No displayed registry candidate was selected; no research started.")
+                return 0
+            request_body = research_request_for_candidate(candidate)
+            print(
+                f"Selected: {candidate['official_name']} "
+                f"({candidate['registration_number']}, {candidate['jurisdiction']})"
+            )
+
+            confirmation_phrase = research_confirmation_phrase(candidate)
+            confirmation = input(
+                "This will make external provider requests. Type "
+                f"{confirmation_phrase} to continue: "
+            )
+            if confirmation != confirmation_phrase:
                 print("Cancelled; no research request was sent.")
                 return 0
 
             try:
-                execution_token = issue_execution_grant(client, access_token)
+                execution_token = issue_execution_grant(client, access_token, request_body)
             except RuntimeError as exc:
                 print(str(exc), file=sys.stderr)
                 return 2
@@ -601,7 +750,9 @@ def main() -> int:
             try:
                 persistence = verify_persisted_result(output, access_token)
                 evidence = sanitized_evidence(output, persistence)
-                evidence_path = save_execution_evidence(evidence)
+                evidence_path = save_execution_evidence(
+                    evidence, candidate["registration_number"]
+                )
             except RuntimeError as exc:
                 print(str(exc), file=sys.stderr)
                 return 1

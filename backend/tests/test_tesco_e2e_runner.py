@@ -15,6 +15,10 @@ sanitize_response = _runner["sanitize_response"]
 extract_research_response = _runner["extract_research_response"]
 response_shape = _runner["response_shape"]
 issue_execution_grant = _runner["issue_execution_grant"]
+search_registry_candidates = _runner["search_registry_candidates"]
+select_registry_candidate = _runner["select_registry_candidate"]
+research_request_for_candidate = _runner["research_request_for_candidate"]
+research_confirmation_phrase = _runner["research_confirmation_phrase"]
 sanitized_evidence = _runner["sanitized_evidence"]
 safe_error_code = _runner["safe_error_code"]
 WORKSPACE_ID = _runner["WORKSPACE_ID"]
@@ -156,6 +160,94 @@ def test_n8n_receives_only_short_lived_execution_capability_not_user_jwt() -> No
     assert json.loads(grant_request.content)["company_number"] == "00445790"
     assert "company_number" not in json.loads(webhook_request.content)
     assert "dummy-jwt" not in capability
+
+
+def test_registry_search_supports_company_name_and_direct_registration_number():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "query": request.url.params["query"],
+                "candidates": [
+                    {
+                        "official_name": "Tesco PLC",
+                        "registration_number": "00445790",
+                        "jurisdiction": "GB",
+                        "registered_address": "Welwyn Garden City",
+                        "company_status": "active",
+                        "incorporation_date": "1947-11-27",
+                    }
+                ],
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        by_name = search_registry_candidates(client, "test-jwt", "Tesco")
+        by_number = search_registry_candidates(client, "test-jwt", "00445790")
+
+    assert [call.url.params["query"] for call in calls] == ["Tesco", "00445790"]
+    assert all(call.url.path == "/api/v1/registry/companies" for call in calls)
+    assert all(call.headers["authorization"] == "Bearer test-jwt" for call in calls)
+    assert all(call.headers["x-workspace-id"] == WORKSPACE_ID for call in calls)
+    assert by_name == by_number
+    assert by_number[0]["registration_number"] == "00445790"
+
+
+def test_registry_search_fails_safely_on_http_error():
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, json={"detail": "private backend diagnostics"})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(RuntimeError, match="HTTP 429") as caught:
+            search_registry_candidates(client, "test-jwt", "Tesco")
+    assert "private backend diagnostics" not in str(caught.value)
+
+
+def test_candidate_selection_requires_a_candidate_from_the_displayed_results():
+    candidates = [
+        {
+            "official_name": "Tesco PLC",
+            "registration_number": "00445790",
+            "jurisdiction": "GB",
+        },
+        {
+            "official_name": "Tesco Stores Limited",
+            "registration_number": "00519500",
+            "jurisdiction": "GB",
+        },
+    ]
+    assert select_registry_candidate(candidates, "1") == candidates[0]
+    assert select_registry_candidate(candidates, "00519500") == candidates[1]
+    assert select_registry_candidate(candidates, "99999999") is None
+    assert select_registry_candidate(candidates, "3") is None
+
+
+def test_selected_candidate_builds_exact_grant_and_confirmation():
+    candidate = {
+        "official_name": "ACME HOLDINGS PLC",
+        "registration_number": "01234567",
+        "jurisdiction": "GB",
+    }
+    assert research_request_for_candidate(candidate) == {
+        "company_name": "ACME HOLDINGS PLC",
+        "company_number": "01234567",
+        "jurisdiction": "GB",
+        "confirm_external_request": True,
+    }
+    assert research_confirmation_phrase(candidate) == "RUN RESEARCH 01234567"
+
+
+def test_tesco_registration_selection_remains_a_regression_case():
+    candidate = {
+        "official_name": "Tesco PLC",
+        "registration_number": "00445790",
+        "jurisdiction": "GB",
+    }
+    assert research_request_for_candidate(candidate) == _runner["TESCO_RESEARCH_BODY"]
+    assert research_confirmation_phrase(candidate) == "RUN RESEARCH 00445790"
 
 
 def test_workflow_forwards_capability_without_authorization_header() -> None:

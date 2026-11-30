@@ -1,0 +1,21 @@
+dashboard_view,label,series,value,unit,evidence_type,notes
+Provider latency,Companies House,company_profile,185.0,milliseconds,actual_recorded,Recorded provider latency for one saved Tesco PLC research run on 2026-11-28; not a trend.
+Provider latency,Tavily,public_web_search,1114.0,milliseconds,actual_recorded,Recorded provider latency for one saved Tesco PLC research run on 2026-11-28; not a trend.
+Provider latency,OpenAI,structured_analysis,11697.0,milliseconds,actual_recorded,Recorded provider latency for one saved Tesco PLC research run on 2026-11-28; not a trend.
+Saved finding dispositions,Supported,Persisted finding state,3.0,findings,actual_recorded,Latest saved report's stored disposition label. Quote/source matching alone is not semantic verification.
+Saved finding dispositions,Unverified,Persisted finding state,2.0,findings,actual_recorded,Latest saved report's stored disposition label. Quote/source matching alone is not semantic verification.
+Deterministic evaluation,Historical baseline · 4/9,frozen synthetic original fixture,44.44444444444444,percent of deterministic checks matched,synthetic_deterministic,4/9 disposition expectations matched; no provider/AI calls.
+Deterministic evaluation,Current engine · 8/9,current synthetic original fixture,88.88888888888889,percent of deterministic checks matched,synthetic_deterministic,8/9 disposition expectations matched; one conservative correct-identity mismatch; no provider/AI calls.
+Deterministic evaluation,Expanded checks · 36/36,current expanded synthetic checks,100.0,percent of deterministic checks matched,synthetic_deterministic,36/36 deterministic checks across 13 synthetic cases; not semantic or live model accuracy.
+Model token consumption,2026-11-27 · analysis succeeded; persistence failed,Input,2066.0,tokens,actual_recorded,Recorded token count for one OpenAI analysis call. One 2026-11-27 analysis did not persist its report.
+Model token consumption,2026-11-27 · analysis succeeded; persistence failed,Output,571.0,tokens,actual_recorded,Recorded token count for one OpenAI analysis call. One 2026-11-27 analysis did not persist its report.
+Calculated model cost,2026-11-27 · analysis succeeded; persistence failed,Token-rate calculation,652.5,micro-USD,calculated_not_billed,"Calculated from saved input/output tokens at standard uncached gpt-4o-mini list prices; USD 0.00065250 estimate, not invoice spend."
+Model token consumption,2026-11-28 · research persisted,Input,2109.0,tokens,actual_recorded,Recorded token count for one OpenAI analysis call. One 2026-11-27 analysis did not persist its report.
+Model token consumption,2026-11-28 · research persisted,Output,693.0,tokens,actual_recorded,Recorded token count for one OpenAI analysis call. One 2026-11-27 analysis did not persist its report.
+Calculated model cost,2026-11-28 · research persisted,Token-rate calculation,732.15,micro-USD,calculated_not_billed,"Calculated from saved input/output tokens at standard uncached gpt-4o-mini list prices; USD 0.00073215 estimate, not invoice spend."
+ROI scenarios,Conservative,12 months,-93.01,net ROI percent,scenario_assumption,120 cases/year; 0.25 net hours saved/case; €81.25/hour; costs and FX are scenario assumptions.
+ROI scenarios,Conservative,36 months,-81.53,net ROI percent,scenario_assumption,120 cases/year; 0.25 net hours saved/case; €81.25/hour; costs and FX are scenario assumptions.
+ROI scenarios,Base,12 months,-51.23,net ROI percent,scenario_assumption,300 cases/year; 0.75 net hours saved/case; €81.25/hour; costs and FX are scenario assumptions.
+ROI scenarios,Base,36 months,15.55,net ROI percent,scenario_assumption,300 cases/year; 0.75 net hours saved/case; €81.25/hour; costs and FX are scenario assumptions.
+ROI scenarios,Optimistic,12 months,45.55,net ROI percent,scenario_assumption,600 cases/year; 1.25 net hours saved/case; €81.25/hour; costs and FX are scenario assumptions.
+ROI scenarios,Optimistic,36 months,201.68,net ROI percent,scenario_assumption,600 cases/year; 1.25 net hours saved/case; €81.25/hour; costs and FX are scenario assumptions.

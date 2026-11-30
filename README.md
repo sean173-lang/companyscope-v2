@@ -1,17 +1,49 @@
 # CompanyScope 2.0
 
-CompanyScope is a corporate intelligence platform for law firms. The React/TypeScript client calls the FastAPI service directly for authenticated company research; the separate Round 1 n8n POC uses a FastAPI-issued, single-use grant. PostgreSQL persistence, workspace RLS policies, repositories, and the authenticated Secure Integration Center are implemented. A read-only Alembic check on 28 November 2026 reported hosted Supabase revision `20261128_04` as head. The interface does not use fabricated company records or analytics metrics; research data is workspace-specific.
+CompanyScope is a corporate-intelligence research tool for commercial law firms. Its initial bootcamp use case is a **preliminary public-source company review before an acquisition or significant commercial transaction**. The target segment—UK commercial law firms with 50–250 employees—is a project hypothesis, not a validated customer market. Germany is a possible future expansion, not the validated MVP market.
 
-## Requirements
+## The problem and proposed value
 
-- Python 3.11 (the repository's existing `.venv` uses Python 3.11.17)
+A first-pass company review can require a lawyer or researcher to move among company-register pages, filing records, governance information and external sources while confirming that each item belongs to the right legal entity. CompanyScope's value hypothesis is to bring a dated company profile, relevant corporate records and linked evidence into one workspace, making it easier to inspect what was found, where it came from and what remains uncertain.
+
+Time savings, factual accuracy, commercial demand, customer adoption and ROI have **not yet been established**. The prepared manual-versus-CompanyScope benchmark has blank measurement fields pending the research and review steps. Synthetic evaluation scores are not real-world accuracy measures.
+
+## What the current application does
+
+- Authenticated React/TypeScript client and FastAPI backend, with PostgreSQL/Supabase persistence and workspace authorization.
+- Exact Companies House company selection and UK corporate research using Companies House data and public web search.
+- Saved company profiles, reports, versioned snapshots and corporate change history.
+- Progressive company-profile views for Overview, Governance, Filings, Risk, Evidence and History.
+- Evidence graph and inspector to review claims, sources, links, freshness, coverage and limitations.
+- Ask CompanyScope question answering over selected company's retained records (present in the current working tree; Q&A history is session-only).
+- Optional n8n POC execution path that uses a short-lived, one-use authorization capability and calls FastAPI; credentials and database access remain backend-side.
+- SNAKE, ESQ. — The Billable Hour, and the existing Obsidian-styled interface.
+
+## Limitations and human review
+
+The application supports preliminary research and review preparation. It does not provide legal advice, financial or solvency conclusions, definitive beneficial-ownership analysis, a credit score or an automated decision. Registry coverage can be incomplete; source URLs can be unavailable; web evidence can be stale or refer to another company. Exact quote matching establishes quote presence, not factual truth or semantic entailment. Users must confirm company identity, source relevance, dates, coverage, contradictions and all material conclusions before relying on a report.
+
+The repository includes two successful saved Tesco PLC research records and verified LangSmith trace evidence, earlier failed execution records, and offline synthetic evaluation. It does not include a completed human-reviewed semantic benchmark, a matched manual-versus-AI result, customer interview findings, reconciled API invoices or a law-firm pilot. See [Round 2 package index](docs/round2_package_index.md).
+
+## POC and MVP evidence
+
+- POC workflow and security boundary: [`n8n/workflow.json`](n8n/workflow.json) and [`n8n/workflow_documentation.md`](n8n/workflow_documentation.md).
+- Product workflow and evidence limitations: [`mvp/poc_mvp_documentation.md`](mvp/poc_mvp_documentation.md).
+- Saved, sanitized research evidence: [`docs/evidence/`](docs/evidence/).
+- Offline deterministic evaluation: [`backend/evaluation/BASELINE.md`](backend/evaluation/BASELINE.md).
+
+## Run locally
+
+### Requirements
+
+- Python 3.11 (the repository `.venv` uses Python 3.11.17)
 - Node.js 24 and npm
-- No Docker requirement
-- No provider API credentials are needed to start the application
+- Docker is not required
+- Provider credentials are not required to start the API, but configured credentials and authorized research are required for live external research
 
-## First-time setup
+### Setup
 
-From the repository root, prepare environment files and install dependencies:
+From the repository root:
 
 ```bash
 cp backend/.env.example backend/.env
@@ -22,35 +54,27 @@ cd ../frontend
 npm install
 ```
 
-Leave provider credentials blank until you choose to configure a service. Never add provider credentials to `frontend/.env`; `VITE_` variables are public to every browser user. The Supabase anon/publishable key used for browser sign-in is public by design and does not receive CompanyScope table access.
+Keep provider secrets and database credentials in ignored `backend/.env`, never in frontend `VITE_` variables. Supabase publishable/anon keys are public client configuration and do not receive CompanyScope database access. Database URLs in the example are blank; hosted Supabase setup requires separate restricted runtime and migration credentials. See [`docs/supabase_setup.md`](docs/supabase_setup.md) and [`docs/integration_center.md`](docs/integration_center.md).
 
-The database URLs are intentionally blank in the example, so a fresh local API starts without PostgreSQL and reports `Not configured`. For the hosted database, configure separate runtime and migration DSNs in ignored `backend/.env` as described in [docs/supabase_setup.md](docs/supabase_setup.md). The default TLS mode is `verify-full`; for hosted Supabase, set the downloaded CA path. Never put database credentials in frontend configuration.
+### Start
 
-## Start the applications
-
-Open two terminals at the repository root.
-
-Terminal 1, backend:
+Terminal 1:
 
 ```bash
 cd backend
 ../.venv/bin/python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8011
 ```
 
-Terminal 2, frontend:
+Terminal 2:
 
 ```bash
 cd frontend
 npm run dev -- --host 127.0.0.1
 ```
 
-Open the Vite URL printed by npm (normally `http://127.0.0.1:5173`). The client polls `http://127.0.0.1:8011/api/v1/health` every 30 seconds and shows live connecting, connected, unavailable, and retry states. API docs are at `http://127.0.0.1:8011/docs`.
+Open the Vite URL printed by npm, normally `http://127.0.0.1:5173`. FastAPI health and API documentation are available at `http://127.0.0.1:8011/api/v1/health` and `http://127.0.0.1:8011/docs`.
 
-For authenticated integrations, configure the public Supabase URL and publishable/anon key in the ignored `frontend/.env` using `frontend/.env.example` as the template. Keep provider credentials and JWT verification settings only in ignored `backend/.env`. Apply reviewed schema updates from `backend/` with `../.venv/bin/python -m alembic upgrade head`. See [Secure Integration Center setup](docs/integration_center.md). Connection checks require an authenticated workspace and explicit confirmation; this implementation does not run any provider checks automatically.
-
-The system status card also displays the health response's database state (`Not configured`, `Connected`, or `Unavailable`). `Connected` requires both database reachability and a runtime role without superuser, RLS bypass, privileged membership, or table ownership. A configured but unreachable or unsafe-role database does not prevent the API server from starting.
-
-## Verification commands
+### Verification
 
 ```bash
 cd backend
@@ -61,43 +85,35 @@ npm run typecheck
 npm run build
 ```
 
-The opt-in PostgreSQL tests and cleanup-safe synthetic smoke procedure are documented in [docs/postgres_integration_testing.md](docs/postgres_integration_testing.md). They require a dedicated local PostgreSQL database ending in `_test`; the suite never applies migrations automatically and no live PostgreSQL integration is claimed.
+Opt-in PostgreSQL tests require a dedicated isolated database ending in `_test`; they never apply migrations automatically. See [`docs/postgres_integration_testing.md`](docs/postgres_integration_testing.md). The offline corporate research evaluation is:
 
-## Repository layout
-
-```text
-AGENTS.md       Architecture, coding, security, and testing rules
-backend/        FastAPI service and Python project configuration
-compliance/     Security, privacy, and compliance decisions
-cost_estimation/ Cost and usage planning
-dashboard/      Product dashboard artifacts
-data/           Data contracts and fixtures (no secrets or production data)
-database/       Database migrations and schema notes
-docs/           Architecture and product roadmap
-feedback/       Product feedback artifacts
-frontend/       React, TypeScript, and Vite application
-langsmith/      Observability and evaluation artifacts
-mvp/            MVP planning artifacts
-n8n/            Automation workflow artifacts
-poc/            Proof of concept artifacts
-presentation/   Presentation materials
-research/       Research notes and source inventories
-scripts/        Local developer scripts
+```bash
+cd backend
+PYTHONPATH=. ../.venv/bin/python scripts/evaluate_corporate_research_baseline.py
 ```
 
-See [docs/architecture.md](docs/architecture.md), [docs/product_roadmap.md](docs/product_roadmap.md), and [AGENTS.md](AGENTS.md) for project guidance.
+It uses synthetic fixtures and makes no provider calls.
 
-Database schema, migration, role, and hosted Supabase guidance is in [docs/database_schema.md](docs/database_schema.md) and [docs/supabase_setup.md](docs/supabase_setup.md). The one-off local seed script is restricted to a local host; the repeatable smoke script additionally requires an explicit opt-in and a `_test` database. Neither script creates real company data.
+## Repository map
 
-## Round 1 research and dataset
+| Path | Contents |
+| --- | --- |
+| `backend/` | FastAPI API, services, provider adapters, SQLAlchemy models, migrations, tests and synthetic evaluation. |
+| `frontend/` | React, TypeScript, Vite client and frontend tests. |
+| `n8n/` | Round 1 POC workflow and run documentation. |
+| `docs/evidence/` | Sanitized, saved run, trace and diagnostic metadata; no credentials or raw web excerpts. |
+| `langsmith/` | Trace index, synthetic evaluation cases and usage/cost notes. |
+| `benchmark/` | Matched manual and CompanyScope checklists, stopwatch method and blank results CSV. |
+| `dashboard/` | Preserved aggregate Round 1 workbook plus packaged Round 2 CompanyScope performance dashboard, datasets and metric documentation. |
+| `mvp/` | Use case, POC/MVP, and staged pilot strategy. |
+| `compliance/` | Preliminary risk, EU AI Act and GDPR/DPIA-screening documents. |
+| `cost_estimation/` | Existing planning cost/schedule estimates and editable Round 2 ROI scenarios. |
+| `research/`, `data/` | Round 1 market/use-case notes and official aggregate Companies House dataset. |
+| `presentation/`, `feedback/` | Preserved Round 1 submission, editable Round 2 executive deck, speaker notes/demo sequence and decision file. |
+| `scripts/` | Dataset preparation, local test utilities and other project scripts. |
 
-The Round 1 research, opportunities/risks, and evaluated use cases are in [`research/`](research/). The public Companies House corporate-register statistics, their provenance/licensing, seven-metric data dictionary, and reproducible extraction/validation scripts are documented in [`data/`](data/README.md). They are aggregate register observations and do not establish law-firm demand or CompanyScope performance.
+The Round 1 Tableau workbook focuses on general UK register statistics. The separate Round 2 product-performance dashboard is [`dashboard/companyscope_round2_performance.twbx`](dashboard/companyscope_round2_performance.twbx); Tableau visual rendering remains a manual validation step. The editable Round 2 executive presentation is [`presentation/CompanyScope_Round2_Executive_Presentation.pptx`](presentation/CompanyScope_Round2_Executive_Presentation.pptx), built from the Round 1 Obsidian deck design. Round 1 submitted files are preserved. The known mismatch between the designated Round 1 PowerPoint and PDF is recorded in [`docs/round1_delivery_audit.md`](docs/round1_delivery_audit.md).
 
-The seven-metric Companies House Tableau dashboard, calculations and owner-reported manual rendering/filter tests are in [`dashboard/dashboard_documentation.md`](dashboard/dashboard_documentation.md). Tableau was explicitly approved by instructor Tejal as the Power BI alternative.
+## Round 2 package
 
-## Round 1 submission files
-
-- Designated executive pitch: [`presentation/CompanyScope_Round1_Executive_Pitch.pptx`](presentation/CompanyScope_Round1_Executive_Pitch.pptx) and [`presentation/CompanyScope_Round1_Executive_Pitch.pdf`](presentation/CompanyScope_Round1_Executive_Pitch.pdf). The PPTX contains seven corporate-register slides. The supplied PDF opens as six pages and contains the obsolete legal-aid analysis; it is not a consistent submission copy. It has been preserved byte-for-byte and needs a corrected seven-page PDF from the approved PPTX.
-- Tableau dashboard: [`dashboard/companyscope_corporate_register_intelligence.twbx`](dashboard/companyscope_corporate_register_intelligence.twbx). The owner reports that all seven charts render, all ten financial years are displayed, the year filter works, and latest-year KPI figures are visible. Instructor Tejal approved Tableau as the Power BI alternative.
-- Cost and schedule proposal: [`cost_estimation/cost_analysis.md`](cost_estimation/cost_analysis.md) and [`cost_estimation/timeline_estimate.md`](cost_estimation/timeline_estimate.md): POC closeout €3,250 / 1–2 weeks; supervised pilot €9,750 / 3–4 weeks; limited production deployment €19,500 / 6–8 weeks. Total: €32,500 / 10–14 weeks, conditional on phase gates.
-- Final requirements and limitations: [`docs/round1_delivery_audit.md`](docs/round1_delivery_audit.md).
+Start at [`docs/round2_package_index.md`](docs/round2_package_index.md) for the use case, POC/MVP description, LangSmith evidence, performance dashboard, ROI scenarios, risk matrix, AI Act/GDPR screening and staged strategy. The requirement-by-requirement status and remaining manual actions are in [`docs/round2_submission_readiness.md`](docs/round2_submission_readiness.md). The legal/compliance files are preliminary bootcamp assessments, not legal opinions or certification. The manual comparison, Tableau rendering check, presentation rendering check and any requested demo recording remain human tasks; none has been fabricated.

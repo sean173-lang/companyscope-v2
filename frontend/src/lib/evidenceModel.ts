@@ -1,27 +1,7 @@
 import type { CompanyProfile } from './company'
 
-export type EvidenceSelection = { kind: 'claim' | 'source'; id: string }
 export type InspectorClaim = CompanyProfile['findings'][number]
-export type InspectorSource = CompanyProfile['sources'][number] & {
-  missingRecord?: boolean
-  graphId?: string
-  aliases?: string[]
-}
-
-export function handleEvidenceNodeClick(
-  nodeId: string,
-  onSelect: (selection: EvidenceSelection) => void,
-): boolean {
-  if (nodeId.startsWith('claim-')) {
-    onSelect({ kind: 'claim', id: nodeId.slice('claim-'.length) })
-    return true
-  }
-  if (nodeId.startsWith('source-')) {
-    onSelect({ kind: 'source', id: nodeId })
-    return true
-  }
-  return false
-}
+export type InspectorSource = CompanyProfile['sources'][number] & { missingRecord?: boolean }
 
 export function claimInspectorModel(finding: InspectorClaim) {
   return {

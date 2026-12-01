@@ -71,7 +71,7 @@ test('profile renders only navigation and overview by default, with dedicated in
   }
   const markup = renderToStaticMarkup(React.createElement(ProfilePanel, { profile, onClose() {} }))
 
-  for (const label of ['Overview', 'Governance', 'Filings', 'Risk', 'Evidence', 'History', 'Ask CompanyScope', 'Corporate overview']) {
+  for (const label of ['Overview', 'Governance', 'Filings', 'Risk', 'Relationships', 'Evidence', 'History', 'Ask CompanyScope', 'Corporate overview']) {
     assert.ok(markup.includes(label), `Expected profile to include ${label}`)
   }
   assert.ok(markup.includes('AI-generated summary · Human review required.'))
@@ -80,6 +80,8 @@ test('profile renders only navigation and overview by default, with dedicated in
   assert.ok(markup.includes('View reports and history'))
   assert.ok(!markup.includes('Governance intelligence'))
   assert.ok(!markup.includes('Evidence graph and inspector'))
+  assert.ok(!markup.includes('Evidence graph'))
+  assert.ok(markup.includes('id="company-profile-tab-evidence"'))
   assert.ok(!markup.includes('Research and company history'))
 })
 

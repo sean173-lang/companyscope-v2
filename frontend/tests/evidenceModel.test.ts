@@ -1,20 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { claimInspectorModel, handleEvidenceNodeClick, sourceInspectorModel } from '../src/lib/evidenceGraphModel.ts'
+import { claimInspectorModel, sourceInspectorModel } from '../src/lib/evidenceModel.ts'
 import type { CompanyProfile } from '../src/lib/company.ts'
-
-test('claim and source node click handlers select the matching inspector record', () => {
-  const selections: { kind: 'claim' | 'source'; id: string }[] = []
-  const onSelect = (selection: { kind: 'claim' | 'source'; id: string }) => selections.push(selection)
-
-  assert.equal(handleEvidenceNodeClick('claim-finding-1', onSelect), true)
-  assert.equal(handleEvidenceNodeClick('source-https%3A%2F%2Fsource.example', onSelect), true)
-  assert.deepEqual(selections, [
-    { kind: 'claim', id: 'finding-1' },
-    { kind: 'source', id: 'source-https%3A%2F%2Fsource.example' },
-  ])
-  assert.equal(handleEvidenceNodeClick('unexpected-node', onSelect), false)
-})
 
 test('claim inspector model exposes verification status and reasoning', () => {
   const finding = {

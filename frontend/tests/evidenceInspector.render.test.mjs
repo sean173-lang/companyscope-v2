@@ -10,7 +10,7 @@ const vite = await createServer({
   server: { middlewareMode: true, ws: false },
 })
 const { EvidenceInspector } = await vite.ssrLoadModule('/src/components/EvidenceInspector.tsx')
-const { default: EvidenceGraph } = await vite.ssrLoadModule('/src/components/EvidenceGraph.tsx')
+const { EvidenceTab } = await vite.ssrLoadModule('/src/components/EvidenceTab.tsx')
 const source = {
   id: 'source-1',
   research_run_id: 'run-1',
@@ -22,8 +22,6 @@ const source = {
   published_at: null,
   content_sha256: 'a'.repeat(64),
   availability_status: 'unchecked',
-  graphId: 'source-https%3A%2F%2Fpublisher.example%2Fcompany%3Fref%3Dsynthetic',
-  aliases: ['source-1'],
 }
 const finding = {
   id: 'finding-1',
@@ -39,41 +37,22 @@ const finding = {
 
 test.after(async () => vite.close())
 
-test('evidence graph renders accessible clickable claim and source controls with an inspector', () => {
-  const markup = renderToStaticMarkup(React.createElement(EvidenceGraph, {
+test('Evidence tab preserves searchable claims, source citations and the evidence inspector without a graph', () => {
+  const markup = renderToStaticMarkup(React.createElement(EvidenceTab, {
     profile: {
       findings: [{ ...finding, evidence: [{ source_id: source.id, locator: 'quote-sha256:synthetic-hash' }] }],
       sources: [source],
     },
   }))
 
-  assert.ok(markup.includes('Inspect claim: ' + finding.claim))
-  assert.ok(markup.includes('Inspect source Synthetic acquisition report'))
+  assert.ok(markup.includes('Search claims and sources'))
+  assert.ok(markup.includes(finding.claim))
+  assert.ok(markup.includes('Synthetic acquisition report'))
+  assert.ok(markup.includes('Publisher page unchecked'))
+  assert.ok(markup.includes('Open source'))
   assert.ok(markup.includes('EVIDENCE INSPECTOR'))
   assert.ok(markup.includes('role="region"') || markup.includes('aria-label="Evidence inspector"'))
-})
-
-test('official registry sources are placed before third-party source nodes', () => {
-  const officialSource = {
-    ...source,
-    id: 'registry-1',
-    canonical_url: 'https://find-and-update.company-information.service.gov.uk/company/01234567',
-    title: 'Companies House profile',
-    publisher: 'Companies House',
-    source_type: 'official_registry',
-    availability_status: 'accessible_at_retrieval',
-  }
-  const markup = renderToStaticMarkup(React.createElement(EvidenceGraph, {
-    profile: {
-      findings: [
-        { ...finding, id: 'finding-third-party', evidence: [{ source_id: source.id, locator: null }] },
-        { ...finding, id: 'finding-registry', evidence: [{ source_id: officialSource.id, locator: null }] },
-      ],
-      sources: [source, officialSource],
-    },
-  }))
-
-  assert.ok(markup.indexOf('Companies House profile') < markup.indexOf('Synthetic acquisition report'))
+  assert.ok(!markup.includes('react-flow'))
 })
 
 test('source inspector renders provenance, availability, URL, linked claim and audit metadata', () => {
@@ -95,6 +74,19 @@ test('source inspector renders provenance, availability, URL, linked claim and a
     'Technical metadata',
     'quote-sha256:synthetic-hash',
   ]) assert.ok(markup.includes(text), `Expected inspector markup to include ${text}`)
+})
+
+test('Evidence tab keeps citations to missing historical source records', () => {
+  const markup = renderToStaticMarkup(React.createElement(EvidenceTab, {
+    profile: {
+      findings: [{ ...finding, evidence: [{ source_id: 'retired-source', locator: 'quote-sha256:historical-hash' }] }],
+      sources: [],
+    },
+  }))
+
+  assert.ok(markup.includes('Source record unavailable'))
+  assert.ok(markup.includes('Historical record'))
+  assert.ok(markup.includes('1 linked claim'))
 })
 
 test('claim inspector renders verification state, reasoning and associated source', () => {
@@ -125,8 +117,6 @@ test('missing historical source records render as unavailable without dropping t
     retrieved_at: '',
     content_sha256: null,
     availability_status: 'unavailable',
-    graphId: 'source-missing-source-id',
-    aliases: ['missing-source-id'],
     missingRecord: true,
   }
   const markup = renderToStaticMarkup(React.createElement(EvidenceInspector, {

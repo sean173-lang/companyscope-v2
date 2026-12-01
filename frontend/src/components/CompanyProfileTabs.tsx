@@ -1,13 +1,14 @@
-import { Fragment, lazy, Suspense, useState } from 'react'
-import { Activity, ArrowUpRight, Building2, Clock3, ExternalLink, FileText, History, LayoutDashboard, MessageSquareText, Network, Search, ShieldAlert, Users } from 'lucide-react'
+import { Fragment, useState } from 'react'
+import { Activity, ArrowUpRight, Building2, Clock3, ExternalLink, FileSearch, FileText, GitFork, History, LayoutDashboard, MessageSquareText, Search, ShieldAlert, Users } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
 import type { CompanyProfile } from '../lib/company'
 import { AskCompanyScope } from './AskCompanyScope'
-const EvidenceGraph = lazy(() => import('./EvidenceGraph'))
+import { EvidenceTab } from './EvidenceTab'
+import { RelationshipsTab } from './RelationshipsTab'
 
 type Snapshot = CompanyProfile['snapshots'][number]
 type RecordMap = Record<string, unknown>
-type ProfileTab = 'overview' | 'governance' | 'filings' | 'risk' | 'evidence' | 'history' | 'ask'
+type ProfileTab = 'overview' | 'governance' | 'filings' | 'risk' | 'relationships' | 'evidence' | 'history' | 'ask'
 type TimelineEntry = { id: string; date: string; label: string; detail: string; kind: 'snapshot' | 'report' | 'change'; content: unknown }
 
 const tabs: { id: ProfileTab; label: string; icon: typeof LayoutDashboard }[] = [
@@ -15,7 +16,8 @@ const tabs: { id: ProfileTab; label: string; icon: typeof LayoutDashboard }[] = 
   { id: 'governance', label: 'Governance', icon: Users },
   { id: 'filings', label: 'Filings', icon: FileText },
   { id: 'risk', label: 'Risk', icon: ShieldAlert },
-  { id: 'evidence', label: 'Evidence', icon: Network },
+  { id: 'relationships', label: 'Relationships', icon: GitFork },
+  { id: 'evidence', label: 'Evidence', icon: FileSearch },
   { id: 'history', label: 'History', icon: History },
   { id: 'ask', label: 'Ask CompanyScope', icon: MessageSquareText },
 ]
@@ -364,7 +366,7 @@ function OverviewTab({ profile, snapshot, onNavigate }: { profile: CompanyProfil
     </div>
     <div className="cs-overview-limits"><ShieldAlert size={15} /><span><strong>Evidence limitations</strong>{' '}{unavailableSources} unavailable and {uncheckedSources} unchecked sources; quote matching alone does not establish that evidence entails a claim. All findings require human review.</span><button className="cs-inline-link" type="button" onClick={() => onNavigate('evidence')}>Inspect evidence <ArrowUpRight size={13} /></button></div>
     {!statusKnown && <p className="cs-overview-coverage-note">Governance coverage is not available in this snapshot. View the Governance tab for capture details.</p>}
-    <nav className="cs-profile-quick-nav" aria-label="Company intelligence shortcuts"><button type="button" onClick={() => onNavigate('governance')}><Users size={14} /> Governance details <ArrowUpRight size={12} /></button><button type="button" onClick={() => onNavigate('evidence')}><Network size={14} /> Evidence graph <ArrowUpRight size={12} /></button><button type="button" onClick={() => onNavigate('history')}><History size={14} /> Reports and history <ArrowUpRight size={12} /></button></nav>
+    <nav className="cs-profile-quick-nav" aria-label="Company intelligence shortcuts"><button type="button" onClick={() => onNavigate('governance')}><Users size={14} /> Governance details <ArrowUpRight size={12} /></button><button type="button" onClick={() => onNavigate('history')}><History size={14} /> Reports and history <ArrowUpRight size={12} /></button></nav>
   </section>
 }
 
@@ -539,8 +541,10 @@ export function ProfilePanel({ profile, onClose, token, workspaceId }: { profile
         ? <FilingsTab profile={profile} snapshot={snapshot} />
         : activeTab === 'risk'
           ? <RiskTab profile={profile} snapshot={snapshot} />
+      : activeTab === 'relationships'
+        ? <RelationshipsTab profile={profile} snapshot={snapshot} />
       : activeTab === 'evidence'
-        ? <section className="cs-profile-tab-content" aria-labelledby="evidence-heading"><div className="cs-profile-section-heading"><div><span className="cs-kicker">SOURCE RELATIONSHIPS</span><h3 id="evidence-heading">Evidence graph and inspector</h3></div><span className="cs-profile-version">{profile.findings.length} claims · {profile.sources.length} sources</span></div><SuspenseEvidence profile={profile} /></section>
+        ? <section className="cs-profile-tab-content" aria-labelledby="evidence-heading"><div className="cs-profile-section-heading"><div><span className="cs-kicker">SOURCE RELATIONSHIPS</span><h3 id="evidence-heading">Evidence and source inspector</h3></div><span className="cs-profile-version">{profile.findings.length} claims · {profile.sources.length} sources</span></div><EvidenceTab profile={profile} /></section>
         : activeTab === 'history' ? <HistoryTab profile={profile} /> : null
 
   return <motion.section className="cs-profile-panel" initial={reducedMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} aria-labelledby="profile-title">
@@ -552,8 +556,4 @@ export function ProfilePanel({ profile, onClose, token, workspaceId }: { profile
     </div>
     <div className="cs-human-review"><ShieldAlert size={16} /><span>Preliminary AI-generated intelligence. A qualified professional must verify each claim and source before legal reliance.</span></div>
   </motion.section>
-}
-
-function SuspenseEvidence({ profile }: { profile: CompanyProfile }) {
-  return <Suspense fallback={<div className="cs-empty-note" role="status">Loading claim and source relationships…</div>}><EvidenceGraph profile={profile} /></Suspense>
 }

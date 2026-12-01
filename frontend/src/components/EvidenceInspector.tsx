@@ -4,7 +4,7 @@ import {
   sourceInspectorModel,
   type InspectorClaim,
   type InspectorSource,
-} from '../lib/evidenceGraphModel'
+} from '../lib/evidenceModel'
 
 export type InspectorRelation = {
   finding: InspectorClaim
@@ -102,7 +102,6 @@ export function EvidenceInspector({
             {unavailable ? <ShieldAlert size={12} /> : sourceDetails.availabilityStatus === 'unchecked' ? <CircleHelp size={12} /> : <BadgeCheck size={12} />}
             {sourceAvailability(source)}
           </span>
-          {(source.aliases?.length || 0) > 1 && <span>{source.aliases?.length} duplicate records grouped by URL</span>}
         </div>
         <div className="evidence-source-url"><span>Recorded URL</span><code>{sourceDetails.originalUrl || 'No URL retained for this historical source record.'}</code></div>
         {safeExternalUrl(sourceDetails.originalUrl)
@@ -117,7 +116,7 @@ export function EvidenceInspector({
       </>}
       <div className="evidence-linked-claims">
         <strong>{claimDetails ? 'Linked sources' : 'Associated claims'}</strong>
-        {relations.map((relation, index) => <div key={relation.finding.id + '-' + (relation.source.graphId || relation.source.id) + '-' + index} className="evidence-linked-row">
+        {relations.map((relation, index) => <div key={relation.finding.id + '-' + relation.source.id + '-' + index} className="evidence-linked-row">
           <span>{claimDetails ? relation.source.title || relation.source.canonical_url : relation.finding.claim}</span>
           {!claimDetails && <small>{relation.finding.verification_state}{relation.finding.reasoning ? ' · ' + relation.finding.reasoning : ''}</small>}
           {relation.locator && <details>

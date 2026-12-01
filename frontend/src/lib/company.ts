@@ -58,6 +58,13 @@ export type ResearchResponse = {
 
 export type ResearchProgress = { stage: string; state: 'running' | 'completed' | 'completed_with_fallback' | 'failed'; result_count?: number; finding_count?: number; analysis_mode?: string }
 
+export type AskConversationTurn = { role: 'user' | 'assistant'; content: string }
+export type AskReference = { id: string; kind: string; title: string; date: string | null; event_date: string | null; captured_at: string | null; snapshot_version: number | null; url: string | null; excerpt: string | null; historical: boolean; related_source_ids: string[] }
+export type AskAnswerPoint = { text: string; kind: 'observation' | 'interpretation' | 'limitation'; reference_ids: string[]; event_date: string | null; captured_at: string | null }
+export type AskAnswerSection = { heading: string; points: AskAnswerPoint[] }
+export type AskAnswer = { company_id: string; answer: string; sections: AskAnswerSection[]; summary_reference_ids: string[]; question_intent: string; context_characters: number; follow_up_questions: string[]; references: AskReference[]; retrieval_count: number; analysis_status: 'completed' | 'knowledge_unavailable' | 'provider_unavailable' | 'unverified'; usage: { input_tokens: number | null; output_tokens: number | null } | null; limitations: string[] }
+export type AskProgress = { stage: 'retrieval' | 'analysis'; state: 'running' | 'completed'; record_count?: number; analysis_status?: AskAnswer['analysis_status'] }
+
 const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8011/api/v1').replace(/\/$/, '')
 
 async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -136,6 +143,53 @@ export function getCompanies(token: string, workspaceId: string, query = ''): Pr
 
 export function getCompany(token: string, workspaceId: string, companyId: string): Promise<CompanyProfile> {
   return jsonRequest(`/companies/${encodeURIComponent(companyId)}`, token, workspaceId)
+}
+
+export async function askCompanyScope(
+  token: string,
+  workspaceId: string,
+  companyId: string,
+  question: string,
+  conversation: AskConversationTurn[],
+  onProgress?: (progress: AskProgress) => void,
+): Promise<AskAnswer> {
+  const response = await apiFetch(`${apiBaseUrl}/companies/${encodeURIComponent(companyId)}/ask/stream`, {
+    method: 'POST',
+    headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'X-Workspace-ID': workspaceId },
+    cache: 'no-store',
+    body: JSON.stringify({ question, conversation: conversation.slice(-8) }),
+  })
+  if (response.status === 401) throw new Error('Your sign-in expired. Sign in again to continue.')
+  if (response.status === 403) throw new Error('You do not have access to this workspace.')
+  if (!response.ok || !response.body) throw new Error('Ask CompanyScope could not reach the intelligence service.')
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let result: AskAnswer | null = null
+  let streamError = ''
+  const consume = (block: string) => {
+    const event = block.split('\n').find((line) => line.startsWith('event: '))?.slice(7)
+    const dataLine = block.split('\n').find((line) => line.startsWith('data: '))?.slice(6)
+    if (!event || !dataLine) return
+    let data: unknown
+    try { data = JSON.parse(dataLine) } catch { return }
+    if (event === 'progress' && data && typeof data === 'object') onProgress?.(data as AskProgress)
+    if (event === 'result' && data && typeof data === 'object') result = data as AskAnswer
+    if (event === 'error' && data && typeof data === 'object' && 'message' in data && typeof data.message === 'string') streamError = data.message
+  }
+  while (true) {
+    const { done, value } = await reader.read()
+    buffer += decoder.decode(value || new Uint8Array(), { stream: !done })
+    const blocks = buffer.split('\n\n')
+    buffer = blocks.pop() || ''
+    blocks.forEach(consume)
+    if (done) break
+  }
+  if (buffer.trim()) consume(buffer)
+  if (streamError) throw new Error(streamError)
+  if (!result) throw new Error('Ask CompanyScope returned no answer. Try again later.')
+  return result
 }
 
 export async function getRegistryCandidates(

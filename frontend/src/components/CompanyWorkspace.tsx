@@ -264,7 +264,7 @@ export default function CompanyWorkspace({ token, workspaceId, mode, onStartRese
         </button>)}</div> : <div className="cs-empty-state"><div className="cs-empty-emblem"><Building2 size={20} /></div><h3>{query ? 'No matching saved profiles' : 'Your workspace is ready'}</h3><p>{query ? 'Try another name or clear your search.' : 'Research a company to create the first persistent profile. This list only contains records saved in this workspace.'}</p>{mode !== 'overview' && <button className="cs-quiet-button" onClick={onStartResearch}>Start research</button>}</div>}
       </section>
 
-      {profile && <ProfilePanel profile={profile} onClose={() => setProfile(null)} />}
+      {profile && <ProfilePanel profile={profile} onClose={() => setProfile(null)} token={token} workspaceId={workspaceId} />}
 
       {reportNotice && <div className="cs-report-toast" role="status" aria-live="polite"><Sparkles size={14} /> {reportNotice}</div>}
 

@@ -71,7 +71,7 @@ test('profile renders only navigation and overview by default, with dedicated in
   }
   const markup = renderToStaticMarkup(React.createElement(ProfilePanel, { profile, onClose() {} }))
 
-  for (const label of ['Overview', 'Governance', 'Filings', 'Risk', 'Evidence', 'History', 'Corporate overview']) {
+  for (const label of ['Overview', 'Governance', 'Filings', 'Risk', 'Evidence', 'History', 'Ask CompanyScope', 'Corporate overview']) {
     assert.ok(markup.includes(label), `Expected profile to include ${label}`)
   }
   assert.ok(markup.includes('AI-generated summary · Human review required.'))
@@ -221,6 +221,7 @@ test('charge status explanations distinguish register states without inferring d
     'The register marks this charge outstanding.',
     'The register records partial satisfaction.',
     'The register records this charge as satisfied.',
+    'does not establish that all underlying financial obligations have been discharged',
     'not proof of an unpaid debt',
   ]) assert.ok(markup.includes(text), `Expected charge status explanation: ${text}`)
 })

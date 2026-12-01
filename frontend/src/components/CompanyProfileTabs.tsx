@@ -1,12 +1,13 @@
 import { Fragment, lazy, Suspense, useState } from 'react'
-import { Activity, ArrowUpRight, Building2, Clock3, ExternalLink, FileText, History, LayoutDashboard, Network, Search, ShieldAlert, Users } from 'lucide-react'
+import { Activity, ArrowUpRight, Building2, Clock3, ExternalLink, FileText, History, LayoutDashboard, MessageSquareText, Network, Search, ShieldAlert, Users } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
 import type { CompanyProfile } from '../lib/company'
+import { AskCompanyScope } from './AskCompanyScope'
 const EvidenceGraph = lazy(() => import('./EvidenceGraph'))
 
 type Snapshot = CompanyProfile['snapshots'][number]
 type RecordMap = Record<string, unknown>
-type ProfileTab = 'overview' | 'governance' | 'filings' | 'risk' | 'evidence' | 'history'
+type ProfileTab = 'overview' | 'governance' | 'filings' | 'risk' | 'evidence' | 'history' | 'ask'
 type TimelineEntry = { id: string; date: string; label: string; detail: string; kind: 'snapshot' | 'report' | 'change'; content: unknown }
 
 const tabs: { id: ProfileTab; label: string; icon: typeof LayoutDashboard }[] = [
@@ -16,6 +17,7 @@ const tabs: { id: ProfileTab; label: string; icon: typeof LayoutDashboard }[] = 
   { id: 'risk', label: 'Risk', icon: ShieldAlert },
   { id: 'evidence', label: 'Evidence', icon: Network },
   { id: 'history', label: 'History', icon: History },
+  { id: 'ask', label: 'Ask CompanyScope', icon: MessageSquareText },
 ]
 
 function timeLabel(value: string | null) {
@@ -251,7 +253,7 @@ function chargeClassification(charge: RecordMap) {
 function chargeStatusMeaning(status: string) {
   if (status === 'outstanding') return 'The register marks this charge outstanding. This is not proof of an unpaid debt or financial distress; review the instrument and later filings to establish its current legal effect.'
   if (status === 'part-satisfied') return 'The register records partial satisfaction. Review the instrument and subsequent filings to understand what security may remain; this is not a debt balance.'
-  if (status === 'satisfied' || status === 'fully-satisfied') return 'The register records this charge as satisfied. It is a historical register entry and does not indicate active security in this record.'
+  if (status === 'satisfied' || status === 'fully-satisfied') return 'The register records this charge as satisfied. That describes the register entry; it does not establish that all underlying financial obligations have been discharged.'
   return 'The register status was not captured or is not recognized; no conclusion is drawn about the current security position.'
 }
 
@@ -525,7 +527,7 @@ export function RiskTab({ profile, snapshot }: { profile: CompanyProfile; snapsh
   </section>
 }
 
-export function ProfilePanel({ profile, onClose }: { profile: CompanyProfile; onClose: () => void }) {
+export function ProfilePanel({ profile, onClose, token, workspaceId }: { profile: CompanyProfile; onClose: () => void; token?: string; workspaceId?: string }) {
   const [activeTab, setActiveTab] = useState<ProfileTab>('overview')
   const reducedMotion = useReducedMotion()
   const snapshot = profile.snapshots[0]
@@ -539,12 +541,15 @@ export function ProfilePanel({ profile, onClose }: { profile: CompanyProfile; on
           ? <RiskTab profile={profile} snapshot={snapshot} />
       : activeTab === 'evidence'
         ? <section className="cs-profile-tab-content" aria-labelledby="evidence-heading"><div className="cs-profile-section-heading"><div><span className="cs-kicker">SOURCE RELATIONSHIPS</span><h3 id="evidence-heading">Evidence graph and inspector</h3></div><span className="cs-profile-version">{profile.findings.length} claims · {profile.sources.length} sources</span></div><SuspenseEvidence profile={profile} /></section>
-        : <HistoryTab profile={profile} />
+        : activeTab === 'history' ? <HistoryTab profile={profile} /> : null
 
   return <motion.section className="cs-profile-panel" initial={reducedMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} aria-labelledby="profile-title">
     <header className="cs-profile-heading"><div><span className="cs-kicker">SAVED COMPANY PROFILE · {profile.jurisdiction}</span><h2 id="profile-title">{profile.name}</h2><p>{profile.legal_form || 'Legal form not recorded'} · Register ID {profile.register_id} · {profile.status || 'Status not reported'}</p></div><button type="button" className="cs-quiet-button" onClick={onClose}>Close profile</button></header>
     <div className="cs-profile-tabs" role="tablist" aria-label="Company profile sections">{tabs.map(({ id, label, icon: Icon }) => <button type="button" role="tab" id={`company-profile-tab-${id}`} aria-controls="company-profile-tabpanel" aria-selected={activeTab === id} tabIndex={activeTab === id ? 0 : -1} className={activeTab === id ? 'active' : ''} key={id} onClick={() => setActiveTab(id)}><Icon size={14} />{label}</button>)}</div>
-    <motion.div key={activeTab} id="company-profile-tabpanel" role="tabpanel" aria-labelledby={`company-profile-tab-${activeTab}`} className="cs-profile-tabpanel" initial={reducedMotion ? false : { opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reducedMotion ? 0 : 0.16 }}>{panel}</motion.div>
+    <div id="company-profile-tabpanel" role="tabpanel" aria-labelledby={`company-profile-tab-${activeTab}`} className="cs-profile-tabpanel">
+      <div hidden={activeTab !== 'ask'}><AskCompanyScope key={`${workspaceId || 'workspace'}:${profile.id}`} companyId={profile.id} companyName={profile.name} token={token} workspaceId={workspaceId} /></div>
+      {activeTab !== 'ask' && <motion.div key={activeTab} initial={reducedMotion ? false : { opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reducedMotion ? 0 : 0.16 }}>{panel}</motion.div>}
+    </div>
     <div className="cs-human-review"><ShieldAlert size={16} /><span>Preliminary AI-generated intelligence. A qualified professional must verify each claim and source before legal reliance.</span></div>
   </motion.section>
 }

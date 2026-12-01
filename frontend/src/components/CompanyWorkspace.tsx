@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { Activity, ArrowUpRight, Building2, Clock3, LoaderCircle, Search, ShieldAlert, Sparkles } from 'lucide-react'
-import { motion, useReducedMotion } from 'motion/react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { Activity, Building2, Clock3, LoaderCircle, Search, Sparkles } from 'lucide-react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { getCompanies, getCompany, getRegistryCandidates, streamResearch, type CompanyListItem, type CompanyProfile, type RegistryCandidate, type ResearchProgress } from '../lib/company'
 import { ProfilePanel } from './CompanyProfileTabs'
+import { ExtravaganzaIcon } from './ExtravaganzaIconSprite'
+import { IntelligenceLens } from './IntelligenceLens'
 
 
-type Props = { token: string; workspaceId: string; mode: 'overview' | 'companies'; onStartResearch?: () => void; onOpenGame: () => void }
+type WorkspacePage = 'overview' | 'companies' | 'usage' | 'integrations'
+type Props = { token: string; workspaceId: string; mode: 'overview' | 'companies'; onStartResearch?: () => void; onOpenGame: () => void; onProfileVisibilityChange?: (open: boolean) => void; onNavigate?: (page: WorkspacePage) => void }
 
 const stageNames: Record<string, string> = {
   registry: 'Corporate registry',
@@ -19,14 +22,69 @@ function timeLabel(value: string | null) {
   return new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
 }
 
+function dateLabel(value: string | null) {
+  if (!value) return 'Not captured'
+  return new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(value))
+}
+
+function initials(name: string) {
+  return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0] ?? '').join('').toUpperCase()
+}
+
+type PaletteProps = {
+  open: boolean
+  query: string
+  companies: CompanyListItem[]
+  onQueryChange: (value: string) => void
+  onClose: () => void
+  onOpenCompany: (companyId: string) => void
+  onNavigate?: (page: WorkspacePage) => void
+}
+
+function DossierCommandPalette({ open, query, companies, onQueryChange, onClose, onOpenCompany, onNavigate }: PaletteProps) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  useEffect(() => { if (open) window.requestAnimationFrame(() => inputRef.current?.focus()) }, [open])
+  const routes: { page: WorkspacePage; label: string }[] = [
+    { page: 'overview', label: 'Overview' },
+    { page: 'companies', label: 'Companies' },
+    { page: 'usage', label: 'Usage & costs' },
+    { page: 'integrations', label: 'Integrations' },
+  ]
+  const term = query.trim().toLowerCase()
+  const matchingRoutes = routes.filter((route) => route.label.toLowerCase().includes(term))
+  const matchingCompanies = companies.filter((company) => !term || company.name.toLowerCase().includes(term) || company.register_id.toLowerCase().includes(term))
+  function trapFocus(event: ReactKeyboardEvent<HTMLElement>) {
+    if (event.key !== 'Tab') return
+    const focusable = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled)')]
+    if (!focusable.length) return
+    const first = focusable[0]
+    const last = focusable.at(-1)
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
+  }
+  return <div className={`modalback${open ? ' open' : ''}`} aria-hidden={!open} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
+    <section className="modal" role="dialog" aria-modal="true" aria-label="Quick find in CompanyScope" onKeyDown={trapFocus}>
+      <div className="modal-top"><span className="kicker" style={{ margin: 0 }}>COMPANYSCOPE / QUICK FIND</span><button className="close" type="button" onClick={onClose} aria-label="Close quick find"><ExtravaganzaIcon name="icon-close" /></button></div>
+      <h2>Find a saved dossier.</h2>
+      <input ref={inputRef} value={query} onChange={(event) => onQueryChange(event.target.value)} placeholder="Type a name or number…" aria-label="Find company or page" />
+      <div className="palette-list" aria-label="Matching pages and saved companies">
+        {matchingRoutes.map((route) => <button type="button" key={route.page} onClick={() => { onClose(); onNavigate?.(route.page) }}>{route.label}<small>Open page</small></button>)}
+        {matchingCompanies.map((company) => <button type="button" key={company.id} onClick={() => onOpenCompany(company.id)}>{company.name}<small>{company.register_id}</small></button>)}
+        {!matchingRoutes.length && !matchingCompanies.length && <p>No matching pages or saved dossiers.</p>}
+      </div>
+    </section>
+  </div>
+}
+
 export { ProfilePanel } from './CompanyProfileTabs'
 
-export default function CompanyWorkspace({ token, workspaceId, mode, onStartResearch, onOpenGame }: Props) {
+export default function CompanyWorkspace({ token, workspaceId, mode, onStartResearch, onOpenGame, onProfileVisibilityChange, onNavigate }: Props) {
   const reducedMotion = useReducedMotion()
   const [companies, setCompanies] = useState<CompanyListItem[]>([])
   const [loading, setLoading] = useState(true)
   const [listError, setListError] = useState('')
   const [query, setQuery] = useState('')
+  const [archiveFilter, setArchiveFilter] = useState('')
   const [name, setName] = useState('')
   const [jurisdiction, setJurisdiction] = useState<'GB' | 'DE'>('GB')
   const [registryCandidates, setRegistryCandidates] = useState<RegistryCandidate[]>([])
@@ -39,9 +97,13 @@ export default function CompanyWorkspace({ token, workspaceId, mode, onStartRese
   const [researching, setResearching] = useState(false)
   const [progress, setProgress] = useState<ResearchProgress[]>([])
   const [researchError, setResearchError] = useState('')
-  const [summary, setSummary] = useState('')
   const [reportNotice, setReportNotice] = useState('')
   const [profile, setProfile] = useState<CompanyProfile | null>(null)
+  const [selectedDossierId, setSelectedDossierId] = useState<string | null>(null)
+  const [commandOpen, setCommandOpen] = useState(false)
+  const [commandQuery, setCommandQuery] = useState('')
+  const companySearchRef = useRef<HTMLInputElement>(null)
+  const paletteInputRef = useRef<HTMLInputElement>(null)
 
   const refreshCompanies = useCallback(async () => {
     setLoading(true)
@@ -56,6 +118,34 @@ export default function CompanyWorkspace({ token, workspaceId, mode, onStartRese
   }, [token, workspaceId, query])
 
   useEffect(() => { void refreshCompanies() }, [refreshCompanies])
+
+  useEffect(() => {
+    if (!selectedDossierId || !companies.some((company) => company.id === selectedDossierId)) {
+      setSelectedDossierId(companies[0]?.id ?? null)
+    }
+  }, [companies, selectedDossierId])
+
+  useEffect(() => {
+    const showPalette = () => { setCommandQuery(''); setCommandOpen(true) }
+    const handleShortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        showPalette()
+      } else if (event.key === 'Escape') {
+        setCommandOpen(false)
+      }
+    }
+    window.addEventListener('companyscope:command', showPalette)
+    document.addEventListener('keydown', handleShortcut)
+    return () => {
+      window.removeEventListener('companyscope:command', showPalette)
+      document.removeEventListener('keydown', handleShortcut)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (commandOpen) window.requestAnimationFrame(() => paletteInputRef.current?.focus())
+  }, [commandOpen])
 
   useEffect(() => {
     const search = name.trim()
@@ -98,6 +188,8 @@ export default function CompanyWorkspace({ token, workspaceId, mode, onStartRese
     setListError('')
     try {
       setProfile(await getCompany(token, workspaceId, companyId))
+      onProfileVisibilityChange?.(true)
+      window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' })
     } catch (error) {
       setListError(error instanceof Error ? error.message : 'Company profile could not be loaded.')
     }
@@ -138,7 +230,6 @@ export default function CompanyWorkspace({ token, workspaceId, mode, onStartRese
     setResearching(true)
     setProgress([])
     setResearchError('')
-    setSummary('')
     setProfile(null)
     try {
       const result = await streamResearch(token, workspaceId, {
@@ -147,7 +238,6 @@ export default function CompanyWorkspace({ token, workspaceId, mode, onStartRese
         jurisdiction,
         confirm_external_request: true,
       }, (next) => setProgress((items) => [...items, next]))
-      setSummary(result.summary)
       setReportNotice(
         result.intelligence.analysis_mode === 'registry_only_fallback'
           ? 'Registry-only fallback · AI analysis unavailable'
@@ -163,113 +253,201 @@ export default function CompanyWorkspace({ token, workspaceId, mode, onStartRese
   }
 
   const progressByStage = new Map(progress.map((item) => [item.stage, item]))
+  const completedStageCount = progress.filter((item) => item.state === 'completed' || item.state === 'completed_with_fallback').length
   const layout = reducedMotion === false ? { initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 } } : {}
+  const statusRecords = companies.filter((company) => Boolean(company.status))
+  const activeStatusCount = statusRecords.filter((company) => company.status?.toLowerCase() === 'active').length
+  const latestSnapshotAt = companies.reduce<string | null>((latest, company) => {
+    if (!company.latest_snapshot_at) return latest
+    return !latest || new Date(company.latest_snapshot_at).getTime() > new Date(latest).getTime()
+      ? company.latest_snapshot_at
+      : latest
+  }, null)
+  const authorizationVisible = jurisdiction === 'GB' ? Boolean(selectedCandidate) : name.trim().length >= 2
+  const orderedDossiers = [...companies].sort((a, b) => {
+    const timeA = Date.parse(a.last_researched_at || a.latest_snapshot_at || '') || 0
+    const timeB = Date.parse(b.last_researched_at || b.latest_snapshot_at || '') || 0
+    return timeB - timeA
+  })
+  const filteredDossiers = orderedDossiers.filter((company) => {
+    const search = archiveFilter.trim().toLowerCase()
+    return !search || company.name.toLowerCase().includes(search) || company.register_id.toLowerCase().includes(search)
+  })
+  const selectedDossier = companies.find((company) => company.id === selectedDossierId) ?? null
+
+  function chooseDossier(companyId: string, open = false) {
+    setSelectedDossierId(companyId)
+    if (open) void openProfile(companyId)
+  }
+
+  function handleDashboardSearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (jurisdiction === 'GB' && !selectedCandidate) {
+      setRegistryListOpen(true)
+      companySearchRef.current?.focus()
+      return
+    }
+    void submitResearch(event)
+  }
+
+  function closePalette() {
+    setCommandOpen(false)
+    setCommandQuery('')
+  }
+
+  if (mode === 'overview') {
+    const jurisdictionName = jurisdiction === 'GB' ? 'United Kingdom' : 'Germany'
+    const selectedForResearch = jurisdiction === 'GB' ? Boolean(selectedCandidate) : name.trim().length >= 2
+    const tilePalette = [
+      ['#312449', '#dfc4ff'], ['#26334e', '#c0d3ff'], ['#243b35', '#b7e5cd'], ['#3c3022', '#f0d4a0'], ['#41273a', '#f0b5db'],
+    ]
+    return <div className="xg-dashboard">
+      {profile ? <ProfilePanel key={profile.id} profile={profile} onClose={() => { setProfile(null); onProfileVisibilityChange?.(false) }} token={token} workspaceId={workspaceId} /> : <div className="content xg-content">
+        <div className="preline"><span><b>01</b> / Corporate intelligence workspace</span><span className="date">{new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).format(new Date()).toUpperCase()}</span></div>
+        <section className="hero entrance" aria-label="Company research">
+          <div className="hero-content">
+            <div className="kicker"><i /> Evidence-led research</div>
+            <h1>See beyond <span>the register.</span></h1>
+            <p>Find the right legal entity. Explore its corporate intelligence, backed by traceable evidence.</p>
+            <form className="search-wrap" onSubmit={handleDashboardSearch}>
+              <div className="searchline">
+                <ExtravaganzaIcon name="icon-search" className="icon" />
+                <input
+                  ref={companySearchRef}
+                  id="company-query"
+                  role={jurisdiction === 'GB' ? 'combobox' : undefined}
+                  aria-label="Company name or registration number"
+                  aria-autocomplete={jurisdiction === 'GB' ? 'list' : undefined}
+                  aria-expanded={jurisdiction === 'GB' ? registryListOpen && !selectedCandidate && name.trim().length >= 2 : undefined}
+                  aria-controls={jurisdiction === 'GB' ? 'registry-candidate-list' : undefined}
+                  aria-activedescendant={activeCandidateIndex >= 0 ? `registry-candidate-${activeCandidateIndex}` : undefined}
+                  autoComplete="organization"
+                  placeholder={jurisdiction === 'GB' ? 'Company name or registration number' : 'Registered company name'}
+                  value={name}
+                  onFocus={() => { if (jurisdiction === 'GB' && !selectedCandidate && name.trim().length >= 2) setRegistryListOpen(true) }}
+                  onKeyDown={handleRegistryKeyDown}
+                  onChange={(event) => {
+                    setName(event.target.value)
+                    setSelectedCandidate(null)
+                    setAllowProviders(false)
+                    setRegistryCandidates([])
+                    setRegistryLoading(false)
+                    setActiveCandidateIndex(-1)
+                    setRegistryError('')
+                    setRegistryListOpen(true)
+                  }}
+                  disabled={researching}
+                  required
+                  minLength={2}
+                  maxLength={200}
+                />
+                {registryLoading && jurisdiction === 'GB' && <LoaderCircle size={15} className="spin" aria-label="Searching Companies House" />}
+                <button type="submit" disabled={researching || (jurisdiction === 'DE' && name.trim().length < 2) || (selectedForResearch && !allowProviders)}>
+                  {researching ? 'Researching' : selectedForResearch ? 'Begin research' : 'Find company'}
+                  <ExtravaganzaIcon name="arrow" />
+                </button>
+              </div>
+              {jurisdiction === 'GB' && !selectedCandidate && registryListOpen && name.trim().length >= 2 && <div className={`results${registryListOpen ? ' open' : ''}`} role="region" aria-label="Companies House search results" onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setRegistryListOpen(false)
+              }}>
+                {registryLoading && <p role="status">Searching Companies House…</p>}
+                {!registryLoading && registryError && <p role="alert">{registryError}</p>}
+                {!registryLoading && !registryError && registryCandidates.length === 0 && <p>No exact company matches. Check the legal name or registration number.</p>}
+                <div id="registry-candidate-list" role="listbox" aria-label="Select the registered legal entity">
+                  {registryCandidates.map((candidate, index) => <button key={`${candidate.jurisdiction}-${candidate.registration_number}`} type="button" role="option" aria-selected={activeCandidateIndex === index} id={`registry-candidate-${index}`} onMouseEnter={() => setActiveCandidateIndex(index)} onMouseDown={(event) => event.preventDefault()} onClick={() => chooseCandidate(candidate)}>
+                    <span>{candidate.official_name}<small>{candidate.jurisdiction} · {candidate.registration_number}</small></span><small>{candidate.company_status || 'Status not reported'}</small>
+                  </button>)}
+                </div>
+              </div>}
+              <div className="searchmeta">
+                <label className="gb"><b>{jurisdiction}</b><select aria-label="Research jurisdiction" value={jurisdiction} disabled={researching} onChange={(event) => {
+                  setJurisdiction(event.target.value as 'GB' | 'DE')
+                  setSelectedCandidate(null)
+                  setRegistryCandidates([])
+                  setActiveCandidateIndex(-1)
+                  setRegistryListOpen(false)
+                  setAllowProviders(false)
+                }}><option value="GB">United Kingdom · Companies House</option><option value="DE">Germany · OpenRegister</option></select></label>
+                {selectedCandidate ? <span><b>{selectedCandidate.official_name}</b> · No. {selectedCandidate.registration_number}</span> : <span>{jurisdiction === 'GB' ? 'Companies House · confirm entity before research' : 'OpenRegister · confirm registered name before research'}</span>}
+              </div>
+              {authorizationVisible && <div className="xg-authorization">
+                <label><input type="checkbox" checked={allowProviders} onChange={(event) => setAllowProviders(event.target.checked)} disabled={researching} /><span><b>Authorize external research</b><small>Uses configured registry, public-search and AI providers for this company.</small></span></label>
+                {selectedCandidate && <button className="xg-change-entity" type="button" onClick={() => { setSelectedCandidate(null); setName(''); setAllowProviders(false); setRegistryListOpen(true); companySearchRef.current?.focus() }}>Change entity</button>}
+              </div>}
+            </form>
+            {researchError && <div className="cs-inline-error" role="alert">{researchError}</div>}
+            {listError && <div className="cs-inline-error" role="alert">{listError}</div>}
+          </div>
+          <IntelligenceLens savedCount={companies.length} />
+        </section>
+
+        <AnimatePresence initial={false}>{researching && <motion.section className="cs-progress" role="status" aria-live="polite" initial={reducedMotion ? false : { opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={reducedMotion ? undefined : { opacity: 0, height: 0 }}><div className="cs-progress-head"><span><Activity size={15} /> Research progress</span><span className="cs-progress-count">{completedStageCount} of 4 complete</span><button type="button" onClick={onOpenGame}>Take a recess</button></div><div className="cs-progress-stages">{['registry', 'public_sources', 'structured_analysis', 'persistence'].map((stage) => {
+          const event = progressByStage.get(stage)
+          const state = event?.state || 'waiting'
+          return <div className={`cs-progress-stage ${state}`} key={stage}><i /><span>{stageNames[stage]}</span><b>{state === 'waiting' ? 'Waiting for backend' : state === 'running' ? 'In progress' : state === 'completed_with_fallback' ? 'Registry-only fallback' : state === 'completed' ? 'Complete' : 'Failed'}</b></div>
+        })}</div></motion.section>}</AnimatePresence>
+
+        <section className="metrics entrance" aria-label="Saved workspace summary">
+          <div className="metric"><div className="micon"><ExtravaganzaIcon name="folder" /></div><div><strong>{loading ? '…' : String(companies.length).padStart(2, '0')}</strong><small>Saved companies</small></div><span className="trend">WORKSPACE</span></div>
+          <div className="metric"><div className="micon green"><ExtravaganzaIcon name="check" /></div><div><strong>{statusRecords.length ? `${activeStatusCount} of ${statusRecords.length}` : '—'}</strong><small>Reported active</small></div><span className="trend">STATUS DATA</span></div>
+          <div className="metric"><div className="micon cyan"><ExtravaganzaIcon name="clock" /></div><div><strong>{loading ? '…' : latestSnapshotAt ? new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short' }).format(new Date(latestSnapshotAt)) : '—'}</strong><small>{latestSnapshotAt ? 'Latest saved snapshot' : 'No saved snapshot date'}</small></div><span className="trend">{latestSnapshotAt ? new Intl.DateTimeFormat('en-GB', { year: 'numeric' }).format(new Date(latestSnapshotAt)) : 'ARCHIVE'}</span></div>
+        </section>
+
+        <div className="lower entrance">
+          <section id="archive" aria-labelledby="recent-dossiers-title">
+            <div className="section-head"><div><h2 id="recent-dossiers-title">Recent dossiers</h2><p>Pick up your research where you left off.</p></div><label className="filter"><ExtravaganzaIcon name="icon-search" /><input value={archiveFilter} onChange={(event) => setArchiveFilter(event.target.value)} aria-label="Filter saved dossiers" placeholder="Filter archive" /></label></div>
+            {loading ? <div className="empty" role="status">Loading saved dossiers…</div> : listError ? <div className="empty" role="alert">{listError}</div> : <div className="table">
+              <div className="th"><span>Legal entity</span><span className="reg">Register no.</span><span>Status</span><span className="stamp">Last saved</span><span /></div>
+              <div>{filteredDossiers.map((company, index) => {
+                const palette = tilePalette[index % tilePalette.length]
+                const active = company.status?.toLowerCase() === 'active'
+                const capturedDate = company.latest_snapshot_at || company.last_researched_at
+                return <button type="button" key={company.id} className={`dossier${selectedDossierId === company.id ? ' selected' : ''}`} aria-label={`Select ${company.name}`} aria-pressed={selectedDossierId === company.id} onClick={() => chooseDossier(company.id)}>
+                  <span className="co"><span className="mono" style={{ '--tile': palette[0], '--fg': palette[1] } as React.CSSProperties}>{initials(company.name)}</span><span className="name"><strong title={company.name}>{company.name}</strong><small>{company.jurisdiction} · {company.legal_form || 'Legal form not reported'}</small></span></span>
+                  <span className="reg">{company.register_id}</span>
+                  <span className={`status${active ? '' : ' status-other'}`}>{active && <i />} {company.status || 'Not reported'}</span>
+                  <span className="stamp">{capturedDate ? new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short' }).format(new Date(capturedDate)) : '—'}<small>{capturedDate ? 'Saved capture' : 'Not captured'}</small></span>
+                  <ExtravaganzaIcon name="arrow" className="arr icon" />
+                </button>
+              })}{!filteredDossiers.length && <div className="empty">{archiveFilter ? 'No saved dossiers match your filter.' : 'No saved dossiers yet. Search for a company to begin.'}</div>}</div>
+            </div>}
+          </section>
+
+          <aside className="inspector" aria-labelledby="selected-dossier-title">
+            <div className="inspector-head"><h2 id="selected-dossier-title">Selected dossier</h2><span>{selectedDossier ? 'SAVED PROFILE' : 'NO SELECTION'}</span></div>
+            {selectedDossier ? <div className="focus-card">
+              <div className="focus-kicker"><span className="dot" /> SAVED PROFILE</div>
+              <div className="focus-name"><span className="mono" style={{ '--tile': tilePalette[0][0], '--fg': tilePalette[0][1] } as React.CSSProperties}>{initials(selectedDossier.name)}</span><div><h3>{selectedDossier.name}</h3><small>{selectedDossier.register_id} · {selectedDossier.legal_form || 'Legal form not reported'}</small></div></div>
+              <dl className="facts"><div><dt>Jurisdiction</dt><dd>{selectedDossier.jurisdiction === 'GB' ? 'United Kingdom' : selectedDossier.jurisdiction}</dd></div><div><dt>Register status</dt><dd className={selectedDossier.status?.toLowerCase() === 'active' ? 'xg-status-active' : ''}>{selectedDossier.status || 'Not reported'}</dd></div><div><dt>Last saved</dt><dd>{dateLabel(selectedDossier.latest_snapshot_at || selectedDossier.last_researched_at)}</dd></div></dl>
+              <button type="button" className="openbtn" onClick={() => void openProfile(selectedDossier.id)}>Open dossier <ExtravaganzaIcon name="arrow" /></button>
+              <p className="smallnote">Saved register status, not a live check or legal conclusion.</p>
+            </div> : <div className="focus-card"><p className="smallnote">Select a saved company to inspect its captured identity and research date.</p></div>}
+          </aside>
+        </div>
+        <footer className="footer"><span><ExtravaganzaIcon name="shield" />Evidence supports decisions. Human review remains essential.</span><span>{jurisdictionName} corporate registry and saved workspace information</span></footer>
+      </div>}
+      <DossierCommandPalette open={commandOpen} query={commandQuery} companies={orderedDossiers} onQueryChange={setCommandQuery} onClose={closePalette} onOpenCompany={(companyId) => { closePalette(); chooseDossier(companyId, true) }} onNavigate={onNavigate} />
+      {reportNotice && <div className="cs-report-toast" role="status" aria-live="polite"><Sparkles size={14} /> {reportNotice}</div>}
+    </div>
+  }
 
   return (
-    <div className="cs-workspace content">
-      {mode === 'companies' && <motion.div className="cs-hero" {...layout}>
+    <motion.div className="cs-workspace content" layout>
+      {!profile && <motion.div className="cs-hero" hidden={Boolean(profile)} {...layout}>
         <div><span className="cs-kicker"><span className="cs-kicker-dot" /> COMPANY INTELLIGENCE</span><h1>Your company<br /><em>intelligence library.</em></h1><p>Corporate registry facts, public evidence, and structured analysis in one workspace.</p></div>
         <div className="cs-hero-mark" aria-hidden="true"><Building2 size={31} /><span>CS / {jurisdiction}</span></div>
       </motion.div>}
-
-      {mode === 'overview' && <section className="cs-research-card" aria-labelledby="research-title">
-        <div className="cs-card-heading"><div><span className="cs-kicker">START A RESEARCH RUN</span><h2 id="research-title">Find a company</h2></div><span className="cs-secure-badge"><ShieldAlert size={13} /> Authenticated workspace</span></div>
-        <form className="cs-research-form" onSubmit={submitResearch}>
-          <div className="cs-research-input-row">
-            <div className="cs-field cs-company-field cs-registry-field" onBlur={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-                setRegistryListOpen(false)
-                setActiveCandidateIndex(-1)
-              }
-            }}>
-              <label htmlFor="company-query">Company name or registration number</label>
-              <div className="cs-company-input"><Search size={16} aria-hidden="true" /><input
-                id="company-query"
-                role={jurisdiction === 'GB' ? 'combobox' : undefined}
-                aria-autocomplete={jurisdiction === 'GB' ? 'list' : undefined}
-                aria-expanded={jurisdiction === 'GB' ? registryListOpen && !selectedCandidate && name.trim().length >= 2 : undefined}
-                aria-controls={jurisdiction === 'GB' ? 'registry-candidate-list' : undefined}
-                aria-activedescendant={activeCandidateIndex >= 0 ? `registry-candidate-${activeCandidateIndex}` : undefined}
-                aria-describedby="registry-search-hint"
-                autoComplete="organization"
-                placeholder={jurisdiction === 'GB' ? 'Search by legal name or Companies House number' : 'Enter the exact registered company name'}
-                value={name}
-                onFocus={() => { if (jurisdiction === 'GB' && !selectedCandidate && name.trim().length >= 2) setRegistryListOpen(true) }}
-                onKeyDown={handleRegistryKeyDown}
-                onChange={(event) => {
-                  setName(event.target.value)
-                  setSelectedCandidate(null)
-                  setAllowProviders(false)
-                  setRegistryCandidates([])
-                  setRegistryLoading(false)
-                  setActiveCandidateIndex(-1)
-                  setRegistryError('')
-                  setRegistryListOpen(true)
-                }}
-                disabled={researching}
-                required
-                minLength={2}
-                maxLength={200}
-              />{registryLoading && jurisdiction === 'GB' && <LoaderCircle size={15} className="spin cs-registry-spinner" aria-label="Searching Companies House" />}</div>
-              <span id="registry-search-hint" className="cs-registry-hint">{jurisdiction === 'GB' ? 'Companies House is searched as you type. Tavily and OpenAI are not contacted until you select an entity and confirm research.' : 'Use the exact registered name for OpenRegister research.'}</span>
-              {jurisdiction === 'GB' && !selectedCandidate && registryListOpen && name.trim().length >= 2 && <motion.div className="cs-registry-dropdown" role="region" aria-label="Companies House search results" initial={reducedMotion ? false : { opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reducedMotion ? 0 : 0.16 }}>
-                {registryLoading && <div className="cs-registry-state" role="status"><LoaderCircle size={14} className="spin" /> Searching Companies House…</div>}
-                {!registryLoading && registryError && <div className="cs-registry-state error" role="alert">{registryError}</div>}
-                {!registryLoading && !registryError && registryCandidates.length === 0 && <div className="cs-registry-state">No matching companies found. Try the full registered name or registration number.</div>}
-                <div id="registry-candidate-list" role="listbox" aria-label="Select the registered legal entity">
-                  {!registryLoading && !registryError && registryCandidates.map((candidate, index) => <button
-                    type="button"
-                    role="option"
-                    aria-selected={activeCandidateIndex === index}
-                    id={`registry-candidate-${index}`}
-                    className={`cs-registry-option${activeCandidateIndex === index ? ' active' : ''}`}
-                    key={`${candidate.jurisdiction}-${candidate.registration_number}`}
-                    onMouseEnter={() => setActiveCandidateIndex(index)}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => chooseCandidate(candidate)}
-                  >
-                    <span className="cs-registry-option-main"><span><strong>{candidate.official_name}</strong><small>{candidate.jurisdiction} · No. {candidate.registration_number}</small></span><span className={`cs-registry-status ${candidate.company_status?.toLowerCase() === 'active' ? 'active' : ''}`}>{candidate.company_status || 'Status not reported'}</span></span>
-                    <span className="cs-registry-option-meta"><span>{candidate.registered_address ? `Registered office · ${candidate.registered_address}` : 'Registered office address not provided by search results'}</span>{candidate.incorporation_date && <small>Incorporated {candidate.incorporation_date}</small>}</span>
-                  </button>)}
-                </div>
-              </motion.div>}
-              {selectedCandidate && <div className="cs-registry-selected" aria-live="polite"><span className="cs-registry-selected-mark"><Building2 size={15} /></span><span><strong>Selected legal entity</strong><b>{selectedCandidate.official_name}</b><small>{selectedCandidate.jurisdiction} · No. {selectedCandidate.registration_number} · Status: {selectedCandidate.company_status || 'not reported'}</small><small>{selectedCandidate.registered_address ? `Registered office · ${selectedCandidate.registered_address}` : 'Registered office address not reported'}</small></span><button type="button" className="cs-quiet-button" onClick={() => { setSelectedCandidate(null); setName(''); setAllowProviders(false); setRegistryListOpen(true) }}>Change</button></div>}
-            </div>
-            <label className="cs-field"><span>Jurisdiction</span><select value={jurisdiction} onChange={(event) => {
-              setJurisdiction(event.target.value as 'GB' | 'DE')
-              setSelectedCandidate(null)
-              setRegistryCandidates([])
-              setActiveCandidateIndex(-1)
-              setRegistryListOpen(false)
-              setAllowProviders(false)
-            }} disabled={researching}><option value="GB">United Kingdom · Companies House</option><option value="DE">Germany · OpenRegister</option></select></label>
-          </div>
-          <div className="cs-confirm-row"><input id="provider-confirm" type="checkbox" checked={allowProviders} onChange={(event) => setAllowProviders(event.target.checked)} disabled={researching || (jurisdiction === 'GB' && !selectedCandidate)} /><label htmlFor="provider-confirm">I authorize Tavily public search (may use a credit) and OpenAI analysis for the selected company.</label></div>
-          <button className="cs-primary-button" type="submit" disabled={!allowProviders || researching || name.trim().length < 2 || (jurisdiction === 'GB' && !selectedCandidate)}>{researching ? <><LoaderCircle size={15} className="spin" /> Research in progress</> : <><Sparkles size={15} /> Begin evidence-backed research <ArrowUpRight size={14} /></>}</button>
-        </form>
-        {researching && <div className="cs-progress" role="status" aria-live="polite"><div className="cs-progress-head"><span><Activity size={15} /> Live backend events</span><button type="button" onClick={onOpenGame}>Take a billable break <ArrowUpRight size={12} /></button></div><div className="cs-progress-stages">{['registry', 'public_sources', 'structured_analysis', 'persistence'].map((stage) => {
-          const event = progressByStage.get(stage)
-          const state = event?.state || 'waiting'
-          return <div className={`cs-progress-stage ${state}`} key={stage}><i /> <span>{stageNames[stage]}</span><b>{state === 'waiting' ? 'Waiting for backend' : state === 'running' ? 'In progress' : state === 'completed_with_fallback' ? 'AI unavailable · registry-only fallback' : state === 'completed' ? 'Complete' : 'Failed'}{event?.result_count !== undefined ? ` · ${event.result_count} items` : ''}{event?.finding_count !== undefined ? ` · ${event.finding_count} claims` : ''}</b></div>
-        })}</div></div>}
-        {researchError && <div className="cs-inline-error" role="alert">{researchError}</div>}
-        {summary && <div className="cs-result-summary" role="status" aria-live="polite"><span className="cs-kicker">{reportNotice || 'SAVED RESEARCH SUMMARY'}</span><p>{summary}</p></div>}
-      </section>}
-
-      <section className="cs-company-library" aria-labelledby="company-list-title">
-        <div className="cs-section-title"><div><span className="cs-kicker">WORKSPACE RECORDS</span><h2 id="company-list-title">{mode === 'overview' ? 'Saved companies' : 'Company profiles'}</h2></div><label className="cs-list-search"><Search size={14} /><input aria-label="Search saved companies" placeholder="Search saved profiles" value={query} onChange={(event) => setQuery(event.target.value)} /></label></div>
+      <motion.section className="cs-company-library" hidden={Boolean(profile)} aria-labelledby="company-list-title" layout>
+        <div className="cs-section-title"><div><span className="cs-kicker">WORKSPACE RECORDS <span className="cs-kicker-index">/ 02</span></span><h2 id="company-list-title">Company profiles</h2></div><label className="cs-list-search"><Search size={14} /><input aria-label="Search saved companies" placeholder="Search saved profiles" value={query} onChange={(event) => setQuery(event.target.value)} /></label></div>
         {listError && <div className="cs-inline-error" role="alert">{listError}</div>}
-        {loading ? <div className="cs-loading"><LoaderCircle size={16} className="spin" /> Loading workspace records…</div> : companies.length ? <div className="cs-company-grid">{companies.map((company) => <button className="cs-company-tile" key={company.id} onClick={() => void openProfile(company.id)}>
+        <AnimatePresence mode="wait" initial={false}>{loading ? <motion.div key="loading" className="cs-loading" initial={reducedMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}><LoaderCircle size={16} className="spin" /> Loading workspace records…</motion.div> : companies.length ? <motion.div key="company-list" layout className="cs-company-grid">{companies.map((company, index) => <motion.button layout className="cs-company-tile" key={company.id} onClick={() => void openProfile(company.id)} initial={reducedMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} whileHover={reducedMotion ? undefined : { y: -3 }} whileTap={reducedMotion ? undefined : { scale: .99 }} transition={{ duration: reducedMotion ? 0 : .22, delay: reducedMotion ? 0 : Math.min(index * .025, .15), layout: { duration: .22 } }}>
           <span className="cs-company-tile-icon"><Building2 size={17} /></span><span className="cs-company-jurisdiction">{company.jurisdiction} · {company.status || 'Status not reported'}</span><strong>{company.name}</strong><small>{company.legal_form || 'Legal form unavailable'} · {company.register_id}</small><span className="cs-company-researched"><Clock3 size={12} /> {timeLabel(company.last_researched_at)}</span>
-        </button>)}</div> : <div className="cs-empty-state"><div className="cs-empty-emblem"><Building2 size={20} /></div><h3>{query ? 'No matching saved profiles' : 'Your workspace is ready'}</h3><p>{query ? 'Try another name or clear your search.' : 'Research a company to create the first persistent profile. This list only contains records saved in this workspace.'}</p>{mode !== 'overview' && <button className="cs-quiet-button" onClick={onStartResearch}>Start research</button>}</div>}
-      </section>
-
-      {profile && <ProfilePanel profile={profile} onClose={() => setProfile(null)} token={token} workspaceId={workspaceId} />}
-
+        </motion.button>)}</motion.div> : <motion.div key="empty" className="cs-empty-state" initial={reducedMotion ? false : { opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }}><div className="cs-empty-emblem"><Building2 size={20} /></div><h3>{query ? 'No matching saved profiles' : 'Your workspace is ready'}</h3><p>{query ? 'Try another name or clear your search.' : 'Research a company to create the first persistent profile. This list only contains records saved in this workspace.'}</p>{onStartResearch && <button className="cs-quiet-button" onClick={onStartResearch}>Start research</button>}</motion.div>}</AnimatePresence>
+      </motion.section>
+      <AnimatePresence mode="wait" initial={false}>{profile && <ProfilePanel key={profile.id} profile={profile} onClose={() => { setProfile(null); onProfileVisibilityChange?.(false) }} token={token} workspaceId={workspaceId} />}</AnimatePresence>
       {reportNotice && <div className="cs-report-toast" role="status" aria-live="polite"><Sparkles size={14} /> {reportNotice}</div>}
-
+      <DossierCommandPalette open={commandOpen} query={commandQuery} companies={orderedDossiers} onQueryChange={setCommandQuery} onClose={closePalette} onOpenCompany={(companyId) => { closePalette(); void openProfile(companyId) }} onNavigate={onNavigate} />
       <footer className="cs-footer"><span>COMPANYSCOPE · OBSIDIAN</span><span>AI findings require qualified human verification.</span></footer>
-
-    </div>
+    </motion.div>
   )
 }

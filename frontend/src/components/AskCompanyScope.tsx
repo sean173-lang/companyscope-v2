@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import {
   ArrowUpRight,
   ChevronDown,
@@ -190,6 +191,7 @@ export function AskCompanyScope({
   const [conversation, setConversation] = useState<AskConversationTurn[]>([])
   const [progress, setProgress] = useState<AskProgress | null>(null)
   const [error, setError] = useState('')
+  const reducedMotion = useReducedMotion()
   const transcriptRef = useRef<HTMLDivElement>(null)
   const inFlightRef = useRef(false)
   const nextExchangeId = useRef(0)
@@ -305,10 +307,10 @@ export function AskCompanyScope({
           </div>
         )}
         {exchanges.map(({ id, question: asked, answer }) => (
-          <article className="cs-ask-exchange" key={id}>
+          <motion.article layout className="cs-ask-exchange" key={id} initial={reducedMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reducedMotion ? 0 : .22, ease: [.22, 1, .36, 1] }}>
             <div className="cs-ask-question"><span>You</span><p>{asked}</p></div>
             {answer ? (
-              <div className="cs-ask-answer">
+              <motion.div className="cs-ask-answer" initial={reducedMotion ? false : { opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reducedMotion ? 0 : .2 }}>
                 <span>
                   <Sparkles size={12} /> CompanyScope · {
                     answer.analysis_status === 'completed'
@@ -381,18 +383,18 @@ export function AskCompanyScope({
                     ))}
                   </div>
                 )}
-              </div>
+              </motion.div>
             ) : (
             null
             )}
-          </article>
+          </motion.article>
         ))}
-        {progress && (
-          <div className="cs-ask-progress" role="status">
+        <AnimatePresence initial={false}>{progress && (
+          <motion.div className="cs-ask-progress" role="status" initial={reducedMotion ? false : { opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} exit={reducedMotion ? undefined : { opacity: 0, y: -3 }} transition={{ duration: reducedMotion ? 0 : .18 }}>
             <LoaderCircle size={14} className="spin" />
             {progress.stage === 'retrieval' ? 'Retrieving saved company records…' : 'Preparing a grounded answer…'}
-          </div>
-        )}
+          </motion.div>
+        )}</AnimatePresence>
         {error && <div className="cs-inline-error" role="alert">{error}</div>}
       </div>
       {!token || !workspaceId ? (

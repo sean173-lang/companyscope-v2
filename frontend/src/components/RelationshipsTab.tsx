@@ -2,7 +2,7 @@ import '@xyflow/react/dist/style.css'
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { Background, Controls, Handle, MarkerType, Position, ReactFlow, useEdgesState, useNodesState, useReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react'
 import { ExternalLink, Info, ShieldAlert, X } from 'lucide-react'
-import { useReducedMotion } from 'motion/react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import type { CompanyProfile } from '../lib/company'
 import { buildCorporateRelationshipModel, type RelationshipKind, type RelationshipNode, type RelationshipState } from '../lib/corporateRelationships'
 import { layoutCorporateRelationships, type RelationshipKindFilter, type RelationshipStateFilter } from '../lib/corporateRelationshipLayout'
@@ -140,7 +140,7 @@ export function RelationshipsTab({ profile, snapshot }: { profile: CompanyProfil
   const countFor = (kind: RelationshipKind) => model.nodes.filter((node) => node.kind === kind).length
   const sourceUrl = selectedNode?.sourceUrl || model.companyUrl
 
-  return <section className="cs-profile-tab-content cs-relationships" aria-labelledby="relationships-heading">
+  return <motion.section className="cs-profile-tab-content cs-relationships" aria-labelledby="relationships-heading" initial={reducedMotion ? false : { opacity: 0, y: 7 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reducedMotion ? 0 : .24, ease: [.22, 1, .36, 1] }}>
     <div className="cs-profile-section-heading"><div><span className="cs-kicker">CAPTURED CORPORATE CONNECTIONS</span><h3 id="relationships-heading">Corporate relationships</h3></div><span className="cs-profile-version">Snapshot v{model.snapshotVersion ?? '—'}</span></div>
     <p className="cs-relationships-caveat"><ShieldAlert size={14} /> Relationships reproduce captured register records. Matching names do not prove identity or affiliation; significant-control records are not a complete ownership map. Charge beneficiaries show only captured corporate entities, and charge status does not establish a debt balance.</p>
     <div className="cs-relationships-coverage" aria-label="Relationship record coverage">
@@ -183,8 +183,8 @@ export function RelationshipsTab({ profile, snapshot }: { profile: CompanyProfil
           </ReactFlow>
         </div>
       </div>
-      <aside className={`cs-relationship-detail ${detailsOpen ? 'is-open' : 'is-collapsed'}`} aria-label="Selected relationship details" aria-live="polite">
-        {!detailsOpen ? <button className="cs-rel-details-collapsed" type="button" aria-label="Show selected relationship details" aria-expanded="false" onClick={() => setDetailsOpen(true)}><Info size={15} /><span>Details</span></button> : <>
+      <motion.aside layout transition={{ duration: reducedMotion ? 0 : .22, ease: [.22, 1, .36, 1] }} className={`cs-relationship-detail ${detailsOpen ? 'is-open' : 'is-collapsed'}`} aria-label="Selected relationship details" aria-live="polite">
+        <AnimatePresence mode="wait" initial={false}>{!detailsOpen ? <motion.button key="collapsed" className="cs-rel-details-collapsed" type="button" aria-label="Show selected relationship details" aria-expanded="false" onClick={() => setDetailsOpen(true)} initial={reducedMotion ? false : { opacity: 0, scale: .96 }} animate={{ opacity: 1, scale: 1 }} exit={reducedMotion ? undefined : { opacity: 0, scale: .96 }}><Info size={15} /><span>Details</span></motion.button> : <motion.div key="expanded" className="cs-rel-detail-content" initial={reducedMotion ? false : { opacity: 0, x: 6 }} animate={{ opacity: 1, x: 0 }} exit={reducedMotion ? undefined : { opacity: 0, x: 4 }} transition={{ duration: reducedMotion ? 0 : .18 }}>
         <div className="cs-rel-details-heading"><span className="cs-kicker">RECORD DETAILS</span><button type="button" aria-label="Hide relationship details" aria-expanded="true" onClick={() => setDetailsOpen(false)}><X size={14} /></button></div>
         <h4>{selectedNode?.label || profile.name}</h4>
         <span className="cs-rel-detail-kind" style={{ color: kindColors[selectedNode?.kind || 'company'] }}>{selectedNode ? kindLabel(selectedNode.kind) : 'Company'}</span>
@@ -195,10 +195,10 @@ export function RelationshipsTab({ profile, snapshot }: { profile: CompanyProfil
         {selectedNode?.officialIdentifier && <small className="cs-relationship-id">Official identifier · {selectedNode.officialIdentifier}</small>}
         {selectedNode?.sourceUrl && <a className="cs-governance-source" href={sourceUrl} target="_blank" rel="noreferrer"><ExternalLink size={12} /> Open official registry source</a>}
         <small className="cs-relationship-note">A captured relationship is not an independent identity match. Verify the source record and current register before relying on it.</small>
-        </>}
-      </aside>
+        </motion.div>}</AnimatePresence>
+      </motion.aside>
     </div>
-  </section>
+  </motion.section>
 }
 
 function kindLabel(kind: RelationshipKind) {

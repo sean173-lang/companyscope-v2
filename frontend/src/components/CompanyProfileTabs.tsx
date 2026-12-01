@@ -1,7 +1,8 @@
 import { Fragment, useState } from 'react'
-import { Activity, ArrowUpRight, Building2, Clock3, ExternalLink, FileSearch, FileText, GitFork, History, LayoutDashboard, MessageSquareText, Search, ShieldAlert, Users } from 'lucide-react'
+import { Activity, ArrowUpRight, Building2, CircleAlert, Clock3, Download, ExternalLink, FileSearch, FileText, GitFork, History, LayoutDashboard, LoaderCircle, MessageSquareText, Search, ShieldAlert, Users } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
 import type { CompanyProfile } from '../lib/company'
+import { companyResearchPdfBlob, companyResearchPdfFileName } from '../lib/researchReportPdf'
 import { AskCompanyScope } from './AskCompanyScope'
 import { EvidenceTab } from './EvidenceTab'
 import { RelationshipsTab } from './RelationshipsTab'
@@ -382,6 +383,49 @@ function HistoryTab({ profile }: { profile: CompanyProfile }) {
   </section>
 }
 
+function ExportResearchPdfButton({ profile }: { profile: CompanyProfile }) {
+  const [state, setState] = useState<'idle' | 'exporting' | 'downloaded' | 'error'>('idle')
+  const [error, setError] = useState('')
+
+  function exportPdf() {
+    if (state === 'exporting') return
+    setState('exporting')
+    setError('')
+    window.setTimeout(() => {
+      void (async () => {
+        try {
+          const blob = await companyResearchPdfBlob(profile)
+          if (blob.size < 100 || blob.type !== 'application/pdf') throw new Error('Generated PDF was empty or invalid.')
+          const url = URL.createObjectURL(blob)
+          const link = document.createElement('a')
+          link.href = url
+          link.download = companyResearchPdfFileName(profile)
+          link.style.display = 'none'
+          document.body.appendChild(link)
+          link.click()
+          link.remove()
+          window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
+          setState('downloaded')
+          window.setTimeout(() => setState((current) => current === 'downloaded' ? 'idle' : current), 3_000)
+        } catch {
+          setError('The PDF could not be generated. Try again.')
+          setState('error')
+        }
+      })()
+    }, 0)
+  }
+
+  return <div className="cs-profile-export-wrap">
+    <button className="cs-profile-export-button" type="button" onClick={exportPdf} disabled={state === 'exporting'} aria-busy={state === 'exporting'}>
+      {state === 'exporting' ? <LoaderCircle size={14} className="spin" /> : <Download size={14} />}
+      {state === 'exporting' ? 'Preparing PDF…' : state === 'downloaded' ? 'PDF downloaded' : 'Export PDF'}
+    </button>
+    {state === 'exporting' && <span role="status">Preparing the saved company report.</span>}
+    {state === 'downloaded' && <span role="status">PDF download started.</span>}
+    {error && <span className="cs-profile-export-error" role="alert"><CircleAlert size={12} />{error}</span>}
+  </div>
+}
+
 export function FilingsTab({ profile, snapshot }: { profile: CompanyProfile; snapshot: Snapshot | undefined }) {
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('all')
@@ -548,7 +592,7 @@ export function ProfilePanel({ profile, onClose, token, workspaceId }: { profile
         : activeTab === 'history' ? <HistoryTab profile={profile} /> : null
 
   return <motion.section className="cs-profile-panel" initial={reducedMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} aria-labelledby="profile-title">
-    <header className="cs-profile-heading"><div><span className="cs-kicker">SAVED COMPANY PROFILE · {profile.jurisdiction}</span><h2 id="profile-title">{profile.name}</h2><p>{profile.legal_form || 'Legal form not recorded'} · Register ID {profile.register_id} · {profile.status || 'Status not reported'}</p></div><button type="button" className="cs-quiet-button" onClick={onClose}>Close profile</button></header>
+    <header className="cs-profile-heading"><div><span className="cs-kicker">SAVED COMPANY PROFILE · {profile.jurisdiction}</span><h2 id="profile-title">{profile.name}</h2><p>{profile.legal_form || 'Legal form not recorded'} · Register ID {profile.register_id} · {profile.status || 'Status not reported'}</p></div><div className="cs-profile-actions"><ExportResearchPdfButton profile={profile} /><button type="button" className="cs-quiet-button" onClick={onClose}>Close profile</button></div></header>
     <div className="cs-profile-tabs" role="tablist" aria-label="Company profile sections">{tabs.map(({ id, label, icon: Icon }) => <button type="button" role="tab" id={`company-profile-tab-${id}`} aria-controls="company-profile-tabpanel" aria-selected={activeTab === id} tabIndex={activeTab === id ? 0 : -1} className={activeTab === id ? 'active' : ''} key={id} onClick={() => setActiveTab(id)}><Icon size={14} />{label}</button>)}</div>
     <div id="company-profile-tabpanel" role="tabpanel" aria-labelledby={`company-profile-tab-${activeTab}`} className="cs-profile-tabpanel">
       <div hidden={activeTab !== 'ask'}><AskCompanyScope key={`${workspaceId || 'workspace'}:${profile.id}`} companyId={profile.id} companyName={profile.name} token={token} workspaceId={workspaceId} /></div>

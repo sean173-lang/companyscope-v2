@@ -106,6 +106,7 @@
 .cs-profile-panel { padding:18px; }
 .cs-profile-heading { align-items:center;padding-bottom:13px; }
 .cs-profile-heading h2 { font-size:21px; }
+.cs-profile-actions { display:flex;align-items:flex-start;gap:8px;flex:none; }.cs-profile-export-wrap { display:grid;justify-items:end;gap:4px; }.cs-profile-export-button { display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:32px;padding:0 11px;border:1px solid #a99af245;border-radius:5px;background:linear-gradient(120deg,#302b46,#211f31);color:#d9d1ff;font:inherit;font-size:8px;font-weight:600;white-space:nowrap;transition:border-color .16s,background .16s,color .16s; }.cs-profile-export-button:hover:not(:disabled) { border-color:#b7a5ff88;background:#302a49;color:#f5f1ff; }.cs-profile-export-button:disabled { cursor:wait;opacity:.76; }.cs-profile-export-wrap>span { display:flex;align-items:center;gap:4px;color:#858b9b;font-size:7px;line-height:1.35;text-align:right; }.cs-profile-export-wrap>.cs-profile-export-error { color:#e7a0a9; }
 .cs-profile-tabs { display:flex;gap:4px;margin:13px -2px 0;padding:0 2px;border-bottom:1px solid #ffffff12;overflow-x:auto; }
 .cs-profile-tabs button { display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:38px;padding:0 12px;border:0;border-bottom:2px solid transparent;background:transparent;color:#818697;font:inherit;font-size:9px;white-space:nowrap;cursor:pointer;transition:color .16s,border-color .16s,background .16s; }
 .cs-profile-tabs button:hover { color:#d4d1e2;background:#ffffff05; }

@@ -1,6 +1,6 @@
 # MVP demo recording script
 
-**Target runtime:** approximately 3 minutes. Record the authenticated application screen and narration; use an existing saved profile. No separate n8n POC recording is required. Do not trigger a new research run just to record this walkthrough.
+**Target runtime:** approximately 3 minutes. This was the planned recording script; the approved final video differs from it and starts a research run before showing the resulting dossier and Ask CompanyScope. Treat the final video as a workflow demonstration, not a saved-profile-only walkthrough or a benchmark result. No separate n8n POC recording is required.
 
 ## Recording sequence
 

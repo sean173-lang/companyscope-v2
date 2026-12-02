@@ -13,7 +13,7 @@ One founder-reported Greggs PLC comparison (n=1, 2 December 2026) recorded 30 mi
 - Authenticated React/TypeScript client and FastAPI backend, with PostgreSQL/Supabase persistence and workspace authorization.
 - Exact Companies House company selection and UK corporate research using Companies House data and public web search.
 - Saved company profiles, reports, versioned snapshots and corporate change history.
-- Progressive company-profile views for Overview, Governance, Filings, Risk, Evidence and History.
+- Progressive company-profile views for Overview, Governance, Filings, Risk, Relationships, Evidence and History.
 - Evidence tab, citations and source inspection for claims, links, freshness, coverage and limitations.
 - Ask CompanyScope question answering over selected company's retained records (present in the current working tree; Q&A history is session-only).
 - Preserved Round 1 n8n POC that demonstrates a separate short-lived, one-use authorization path into FastAPI. The browser MVP calls FastAPI directly; n8n does not orchestrate normal app research. The instructor confirmed the React/FastAPI MVP architecture is acceptable when it demonstrates the required functionality and connects to the research engine.

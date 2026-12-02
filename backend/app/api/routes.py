@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter
 
+from app.api.ask import ask_router
 from app.api.companies import companies_router
 from app.api.integrations import integrations_router
 from app.api.registry import registry_router
@@ -13,6 +14,7 @@ api_router.include_router(integrations_router)
 api_router.include_router(research_router)
 api_router.include_router(registry_router)
 api_router.include_router(companies_router)
+api_router.include_router(ask_router)
 
 
 @api_router.get("/health", tags=["system"])

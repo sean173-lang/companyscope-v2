@@ -1,0 +1,9 @@
+scenario,horizon_months,annual_cases_assumption,net_hours_saved_per_case_assumption,labor_value_rate_eur_per_hour_assumption,implementation_cost_eur_assumption,annual_maintenance_eur_assumption,monthly_platform_api_usd_assumption,usd_to_eur_rate_assumption,all_in_cost_eur,labor_value_eur,net_roi_percent,break_even_hours_total,break_even_net_hours_per_case,data_classification
+Conservative,12,120,0.25,81.25,32500,1300,98.64,0.90,34865.31,2437.50,-93.01,429.11,3.58,scenario_assumption
+Conservative,36,120,0.25,81.25,32500,1300,98.64,0.90,39595.94,7312.50,-81.53,487.33,1.35,scenario_assumption
+Base,12,300,0.75,81.25,32500,3250,160.85,0.90,37487.18,18281.25,-51.23,461.38,1.54,scenario_assumption
+Base,36,300,0.75,81.25,32500,3250,160.85,0.90,47461.54,54843.75,15.55,584.14,0.65,scenario_assumption
+Optimistic,12,600,1.25,81.25,32500,6500,265.4,0.90,41866.32,60937.50,45.55,515.28,0.86,scenario_assumption
+Optimistic,36,600,1.25,81.25,32500,6500,265.4,0.90,60598.96,182812.50,201.68,745.83,0.41,scenario_assumption
+Benchmark-based illustration,12,1200,0.4433333333,50,32500,3250,160.85,0.9,37487.18,26600.00,-29.04,749.74,0.6248,user_reported_measurement_plus_assumptions
+Benchmark-based illustration,36,1200,0.4433333333,50,32500,3250,160.85,0.9,47461.54,79800.00,68.14,949.23,0.2637,user_reported_measurement_plus_assumptions

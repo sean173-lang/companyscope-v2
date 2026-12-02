@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import Field, StrictBool, field_validator
@@ -75,6 +75,7 @@ class CorporateFindingResponse(StrictModel):
     verification_state: Literal["supported", "conflicting", "unverified", "inference"]
     confidence: Decimal | None
     reasoning: str | None
+    evidence_quality: dict[str, str | int] | None = None
     evidence: list[ResearchEvidenceRef]
 
 
@@ -107,6 +108,8 @@ class CorporateResearchResponse(StrictModel):
     report_id: UUID
     report_version: int
     summary: str
+    summary_semantic_support: Literal["not_assessed"] = "not_assessed"
+    intelligence: dict[str, Any] = Field(default_factory=dict)
     sources: list[CorporateSourceResponse]
     findings: list[CorporateFindingResponse]
     usage: list[CorporateUsageResponse]

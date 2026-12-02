@@ -1,0 +1,4 @@
+evaluation_set,case_count,scored_finding_expectations,matched,missed,deterministic_checks_total,deterministic_checks_matched,deterministic_checks_missed,provider_calls,ai_calls,semantic_entailment_scored,live_model_quality_evaluated,evaluation_source,interpretation
+frozen_pre_upgrade_2026-11-28,10,9,4,5,9,4,5,0,0,false,false,backend/evaluation/corporate_research_synthetic.json,Synthetic disposition expectation matches only. Summary case is not scored; no live model quality.
+current_engine_original_10_case,10,9,8,1,9,8,1,0,0,false,false,backend/evaluation/corporate_research_synthetic.json,Synthetic disposition expectation matches only. Summary case is not scored; no live model quality.
+current_engine_expanded_13_case,13,,,,36,36,0,0,0,false,false,backend/evaluation/corporate_research_reliability.json,36 deterministic checks across 13 synthetic cases; not a model-quality or semantic-accuracy score.

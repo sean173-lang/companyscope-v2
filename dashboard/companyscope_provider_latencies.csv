@@ -1,0 +1,4 @@
+research_date_utc,company,company_number,provider,operation,success,latency_ms,research_id_label,evidence_file,data_classification
+2026-11-28T07:57:24Z,Tesco PLC,00445790,Companies House,company_profile,true,185,Tesco saved research · 2026-11-28,docs/evidence/tesco_plc_20261128T075724Z.json,actual_recorded
+2026-11-28T07:57:24Z,Tesco PLC,00445790,Tavily,public_web_search,true,1114,Tesco saved research · 2026-11-28,docs/evidence/tesco_plc_20261128T075724Z.json,actual_recorded
+2026-11-28T07:57:24Z,Tesco PLC,00445790,OpenAI,structured_analysis,true,11697,Tesco saved research · 2026-11-28,docs/evidence/tesco_plc_20261128T075724Z.json,actual_recorded

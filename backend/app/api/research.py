@@ -9,7 +9,7 @@ import secrets
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
@@ -23,7 +23,6 @@ from app.models import (
     ApiUsage,
     Company,
     CompanySnapshot,
-    CorporateChange,
     Finding,
     Report,
     ResearchRun,
@@ -53,7 +52,11 @@ from app.services.corporate_research import (
     UsageEvent,
     execute_corporate_research,
 )
-from app.services.snapshots import compare_snapshots, snapshot_fingerprint
+from app.services.snapshots import (
+    build_corporate_change_record,
+    compare_snapshots,
+    snapshot_fingerprint,
+)
 
 research_router = APIRouter(prefix="/research", tags=["corporate research"])
 research_repository = ResearchRepository()
@@ -188,6 +191,7 @@ async def execute_authorized_research(
         ),
         context,
         settings,
+        execution_path="n8n",
     )
 
 
@@ -236,7 +240,7 @@ def _restore_workspace_context(context: WorkspaceContext) -> bool:
     return member_id is not None
 
 
-def _company_payload(company: dict) -> dict:
+def _company_payload(company: dict, registry_profile: dict[str, Any] | None = None) -> dict:
     raw_date = company.get("incorporation_date")
     try:
         incorporation_date = date.fromisoformat(raw_date) if isinstance(raw_date, str) else raw_date
@@ -249,14 +253,120 @@ def _company_payload(company: dict) -> dict:
         "legal_form": company.get("legal_form"),
         "status": company.get("status"),
         "incorporation_date": incorporation_date,
+        "registered_address": (
+            registry_profile.get("data", {}).get("registered_office_address")
+            if isinstance(registry_profile, dict) and isinstance(registry_profile.get("data"), dict)
+            else None
+        ),
     }
 
 
+def _persisted_intelligence(
+    intelligence: dict[str, Any], source_rows: list[Source]
+) -> dict[str, Any]:
+    """Replace prompt indexes with workspace-scoped persisted source identifiers."""
+    persisted = json.loads(json.dumps(intelligence, ensure_ascii=False))
+    sections = (
+        "executive_summary",
+        "due_diligence_observations",
+        "governance_insights",
+        "corporate_developments",
+        "evidence_conflicts",
+        "unresolved_questions",
+        "recommended_review_steps",
+    )
+    for section in sections:
+        raw_items = persisted.get(section)
+        items = (
+            raw_items
+            if isinstance(raw_items, list)
+            else [raw_items]
+            if isinstance(raw_items, dict)
+            else []
+        )
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            indexes = item.pop("source_indexes", [])
+            quote_hashes = item.pop("quote_hashes", {})
+            anchor_ids = item.pop("evidence_anchor_ids", {})
+            field_paths = item.pop("evidence_field_paths", {})
+            evidence = []
+            if isinstance(indexes, list):
+                for index in indexes:
+                    if not isinstance(index, int) or index < 0 or index >= len(source_rows):
+                        continue
+                    source = source_rows[index]
+                    source_key = str(index)
+                    source_anchor_ids = (
+                        anchor_ids.get(source_key, []) if isinstance(anchor_ids, dict) else []
+                    )
+                    source_field_paths = (
+                        field_paths.get(source_key, []) if isinstance(field_paths, dict) else []
+                    )
+                    evidence.append(
+                        {
+                            "source_id": str(source.id),
+                            "canonical_url": source.canonical_url,
+                            "title": source.title or source.canonical_url,
+                            "publisher": source.publisher,
+                            "source_type": source.source_type,
+                            "retrieved_at": source.retrieved_at.isoformat()
+                            if source.retrieved_at
+                            else None,
+                            "quote_sha256": quote_hashes.get(str(index))
+                            if isinstance(quote_hashes, dict)
+                            else None,
+                            "evidence_anchor_ids": source_anchor_ids,
+                            "field_paths": source_field_paths,
+                        }
+                    )
+            if indexes or "evidence" not in item:
+                item["evidence"] = evidence
+    return persisted
+
+
+def _evidence_locator(finding_data: dict[str, Any], index: int) -> str:
+    parts = []
+    quote_hash = finding_data.get("quote_hashes", {}).get(index)
+    if quote_hash:
+        parts.append(f"quote-sha256:{quote_hash}")
+    anchors = finding_data.get("evidence_anchor_ids", {}).get(str(index), [])
+    if anchors:
+        parts.append("registry-anchors:" + ",".join(sorted(set(anchors))))
+    return ";".join(parts)
+
+
+def _research_report_body(material: CorporateResearchMaterial) -> str:
+    if material.analysis_mode == "registry_only_fallback":
+        return (
+            f"Registry-only fallback — AI analysis unavailable\n\n{material.summary}\n\n"
+            "Only deterministic facts mapped from captured official registry fields are included. "
+            "Registry coverage may be incomplete; qualified human review is required."
+        )
+    if material.summary_origin == "official_registry":
+        return (
+            f"Preliminary official registry summary\n\n{material.summary}\n\n"
+            "Core fields were mapped from the captured registry record. Registry coverage may be "
+            "incomplete, and completeness and legal significance require human review."
+        )
+    if material.summary_origin == "unavailable":
+        return material.summary
+    return (
+        f"Preliminary AI-generated summary\n\n{material.summary}\n\n"
+        "The summary has not been semantically verified. Findings require qualified human "
+        "verification before legal reliance."
+    )
+
+
 def _persist_research(
-    context: WorkspaceContext, material: CorporateResearchMaterial
+    context: WorkspaceContext,
+    material: CorporateResearchMaterial,
+    *,
+    execution_path: Literal["application", "n8n"] = "application",
 ) -> tuple[Company, ResearchRun, CompanySnapshot, Report, list[Source], list[Finding]]:
     session = context.session
-    data = _company_payload(material.company)
+    data = _company_payload(material.company, material.registry_profile)
     company = session.scalar(
         select(Company).where(
             Company.workspace_id == context.workspace_id,
@@ -279,7 +389,7 @@ def _persist_research(
         workspace_id=context.workspace_id,
         company_id=company.id,
         status="succeeded",
-        trigger="n8n",
+        trigger=execution_path,
         started_at=material.started_at,
         finished_at=material.finished_at,
     )
@@ -326,7 +436,7 @@ def _persist_research(
                 reasoning=finding_data["reasoning"],
                 sources=[source_ids[index] for index in referenced],
                 source_locators={
-                    source_ids[index]: f"quote-sha256:{finding_data['quote_hashes'][index]}"
+                    source_ids[index]: _evidence_locator(finding_data, index)
                     for index in referenced
                 },
             ),
@@ -334,6 +444,7 @@ def _persist_research(
         findings.append(finding)
 
     snapshot_data = {
+        "snapshot_schema_version": 7,
         "jurisdiction": data["jurisdiction"],
         "register_id": data["register_id"],
         "name": data["name"],
@@ -343,6 +454,16 @@ def _persist_research(
             data["incorporation_date"].isoformat() if data["incorporation_date"] else None
         ),
         "source_urls": [source.canonical_url for source in material.sources],
+        "registry_profile": material.registry_profile,
+        "intelligence": _persisted_intelligence(material.intelligence, source_rows),
+        "analysis_quality": {
+            "summary_semantic_support": "not_assessed",
+            "human_verification": "pending",
+            "findings": {
+                str(finding.id): finding_data.get("evidence_quality")
+                for finding, finding_data in zip(findings, material.findings, strict=True)
+            },
+        },
     }
     snapshot_repository.lock_company(session, context.workspace_id, company.id)
     previous = snapshot_repository.latest(context.session, context.workspace_id, company.id)
@@ -356,23 +477,17 @@ def _persist_research(
         research_run_id=run.id,
     )
     if previous is not None:
-        for difference in compare_snapshots(previous.data, snapshot_data):
-            context.session.add(
-                CorporateChange(
-                    workspace_id=context.workspace_id,
-                    company_id=company.id,
-                    from_snapshot_id=previous.id,
-                    to_snapshot_id=snapshot.id,
-                    change_type=difference.change_type,
-                    summary=f"{difference.field_path} {difference.change_type}",
-                    details=difference.model_dump(mode="json"),
-                )
-            )
+        change_record = build_corporate_change_record(
+            workspace_id=context.workspace_id,
+            company_id=company.id,
+            from_snapshot_id=previous.id,
+            to_snapshot_id=snapshot.id,
+            differences=compare_snapshots(previous.data, snapshot_data),
+        )
+        if change_record is not None:
+            context.session.add(change_record)
 
-    report_body = (
-        f"Preliminary AI-generated summary\n\n{material.summary}\n\n"
-        "Findings require qualified human verification before legal reliance."
-    )
+    report_body = _research_report_body(material)
     report = report_repository.create(
         session,
         context.workspace_id,
@@ -397,6 +512,8 @@ async def run_corporate_research(
     context: WorkspaceContext,
     settings: Settings,
     progress_callback: ProgressCallback | None = None,
+    *,
+    execution_path: Literal["application", "n8n"] = "application",
 ) -> CorporateResearchResponse:
     if request.confirm_external_request is not True:
         raise HTTPException(
@@ -452,7 +569,9 @@ async def run_corporate_research(
     try:
         if progress_callback:
             progress_callback("stage", {"stage": "persistence", "state": "running"})
-        company, run, snapshot, report, source_rows, findings = _persist_research(context, material)
+        company, run, snapshot, report, source_rows, findings = _persist_research(
+            context, material, execution_path=execution_path
+        )
         context.session.commit()
     except Exception as exc:
         context.session.rollback()
@@ -480,12 +599,13 @@ async def run_corporate_research(
             verification_state=finding.verification_state,
             confidence=finding.confidence,
             reasoning=finding.reasoning,
+            evidence_quality=finding_data.get("evidence_quality"),
             evidence=[
                 ResearchEvidenceRef(
                     source_id=source_rows[index].id,
                     canonical_url=source_rows[index].canonical_url,
                     title=source_rows[index].title or source_rows[index].canonical_url,
-                    locator=f"quote-sha256:{finding_data['quote_hashes'][index]}",
+                    locator=_evidence_locator(finding_data, index),
                 )
                 for index in finding_data["source_indexes"]
             ],
@@ -499,6 +619,8 @@ async def run_corporate_research(
         report_id=report.id,
         report_version=report.version,
         summary=material.summary,
+        summary_semantic_support="not_assessed",
+        intelligence=snapshot.data.get("intelligence", {}),
         sources=[
             CorporateSourceResponse(
                 id=source.id,
@@ -528,6 +650,14 @@ async def run_corporate_research(
         ],
         langsmith_trace_submitted=material.trace_submitted,
         langsmith_trace_id=material.trace_id,
+        review_notice=(
+            "Registry-only fallback; AI analysis could not be validated. Captured registry data "
+            "may be incomplete; qualified human review is required."
+            if material.analysis_mode == "registry_only_fallback"
+            else (
+                "AI-generated research requires qualified human verification before legal reliance."
+            )
+        ),
     )
 
 

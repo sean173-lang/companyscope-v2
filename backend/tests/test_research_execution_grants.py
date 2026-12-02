@@ -112,8 +112,8 @@ def test_consume_uses_hash_commits_once_and_rechecks_bound_membership(monkeypatc
     session = FakeSession(grant=row)
     called = {}
 
-    async def fake_research(request, context, settings):
-        called.update(request=request, context=context, settings=settings)
+    async def fake_research(request, context, settings, **kwargs):
+        called.update(request=request, context=context, settings=settings, **kwargs)
         return "genuine response placeholder for unit test"
 
     monkeypatch.setattr(research, "run_corporate_research", fake_research)
@@ -134,6 +134,7 @@ def test_consume_uses_hash_commits_once_and_rechecks_bound_membership(monkeypatc
     assert called["request"].confirm_external_request is True
     assert called["context"].workspace_id == workspace_id
     assert called["context"].user_id == user_id
+    assert called["execution_path"] == "n8n"
 
 
 def test_expired_or_replayed_capability_fails_closed(monkeypatch):

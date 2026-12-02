@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     # Provider credentials and endpoints are loaded only by this server process.
     openai_api_key: SecretStr | None = Field(default=None, repr=False, exclude=True)
     openai_research_model: str = "gpt-4o-mini"
+    corporate_intelligence_input_token_budget: int = Field(default=9000, ge=1000, le=16000)
+    corporate_intelligence_output_token_budget: int = Field(default=3500, ge=500, le=6000)
     openregister_api_key: SecretStr | None = Field(default=None, repr=False, exclude=True)
     openregister_base_url: AnyHttpUrl = "https://api.openregister.de"
     companies_house_api_key: SecretStr | None = Field(default=None, repr=False, exclude=True)

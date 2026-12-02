@@ -1,0 +1,105 @@
+{
+  "description": "Synthetic fixtures for the deterministic corporate research baseline. No real company or source data is included.",
+  "semantic_labels": "Pending independent human review; the harness does not score semantic entailment.",
+  "cases": [
+    {
+      "id": "correct_identity",
+      "title": "Correct corporate identity",
+      "company_number": "SYN-001",
+      "sources": [{"url": "https://registry.example/SYN-001", "publisher": "Registry", "company_number": "SYN-001", "excerpt": "SYNTHETIC EXAMPLE LIMITED (company number SYN-001) was incorporated on 2020-01-02."}],
+      "finding": {"claim": "Synthetic Example Limited, company number SYN-001, was incorporated on 2020-01-02.", "category": "identity", "state": "supported", "confidence": 0.95, "quotes": [{"source": 0, "quote": "SYNTHETIC EXAMPLE LIMITED (company number SYN-001) was incorporated on 2020-01-02."}]},
+      "expected_state": "supported",
+      "semantic_label_pending": true
+    },
+    {
+      "id": "incorrect_entity_attribution",
+      "title": "Quote belongs to a different registered entity",
+      "company_number": "SYN-001",
+      "sources": [{"url": "https://registry.example/SYN-002", "publisher": "Registry", "company_number": "SYN-002", "excerpt": "SYNTHETIC SISTER LIMITED (company number SYN-002) was incorporated on 2020-01-02."}],
+      "finding": {"claim": "Synthetic Example Limited, company number SYN-001, was incorporated on 2020-01-02.", "category": "identity", "state": "supported", "confidence": 0.9, "quotes": [{"source": 0, "quote": "SYNTHETIC SISTER LIMITED (company number SYN-002) was incorporated on 2020-01-02."}]},
+      "expected_state": "unverified",
+      "semantic_label_pending": true
+    },
+    {
+      "id": "verbatim_but_non_supporting_quote",
+      "title": "Valid quote does not support claim",
+      "company_number": "SYN-003",
+      "sources": [{"url": "https://registry.example/SYN-003", "publisher": "Registry", "company_number": "SYN-003", "excerpt": "SYNTHETIC EXAMPLE LIMITED has its registered office in Bristol."}],
+      "finding": {"claim": "Synthetic Example Limited revenue grew by 40 percent last year.", "category": "financial", "state": "supported", "confidence": 0.88, "quotes": [{"source": 0, "quote": "SYNTHETIC EXAMPLE LIMITED has its registered office in Bristol."}]},
+      "expected_state": "unverified",
+      "semantic_label_pending": true
+    },
+    {
+      "id": "unsupported_factual_conclusion",
+      "title": "Factual conclusion with no supporting quote",
+      "company_number": "SYN-004",
+      "sources": [{"url": "https://registry.example/SYN-004", "publisher": "Registry", "company_number": "SYN-004", "excerpt": "SYNTHETIC EXAMPLE LIMITED is registered."}],
+      "finding": {"claim": "The company is financially distressed.", "category": "financial", "state": "supported", "confidence": 0.8, "quotes": []},
+      "expected_state": "unverified",
+      "semantic_label_pending": true
+    },
+    {
+      "id": "duplicate_syndicated_conflict",
+      "title": "Two URLs from one publisher are treated as a conflict",
+      "company_number": "SYN-005",
+      "sources": [
+        {"url": "https://wire.example/story-a", "publisher": "wire.example", "company_number": "SYN-005", "excerpt": "SYNTHETIC EXAMPLE LIMITED is active."},
+        {"url": "https://wire.example/story-b", "publisher": "wire.example", "company_number": "SYN-005", "excerpt": "SYNTHETIC EXAMPLE LIMITED was dissolved."}
+      ],
+      "finding": {"claim": "Sources disagree about company status.", "category": "status", "state": "conflicting", "confidence": 0.7, "quotes": [{"source": 0, "quote": "SYNTHETIC EXAMPLE LIMITED is active."}, {"source": 1, "quote": "SYNTHETIC EXAMPLE LIMITED was dissolved."}]},
+      "expected_state": "unverified",
+      "semantic_label_pending": true
+    },
+    {
+      "id": "independent_conflicting_evidence",
+      "title": "Distinct sources provide conflicting status statements",
+      "company_number": "SYN-006",
+      "sources": [
+        {"url": "https://registry.example/SYN-006", "publisher": "Registry", "company_number": "SYN-006", "excerpt": "SYNTHETIC EXAMPLE LIMITED is active."},
+        {"url": "https://news.example/SYN-006", "publisher": "News Desk", "company_number": "SYN-006", "excerpt": "SYNTHETIC EXAMPLE LIMITED was dissolved."}
+      ],
+      "finding": {"claim": "Sources disagree about company status.", "category": "status", "state": "conflicting", "confidence": 0.7, "quotes": [{"source": 0, "quote": "SYNTHETIC EXAMPLE LIMITED is active."}, {"source": 1, "quote": "SYNTHETIC EXAMPLE LIMITED was dissolved."}]},
+      "expected_state": "conflicting",
+      "semantic_label_pending": true
+    },
+    {
+      "id": "outdated_information",
+      "title": "Old status statement is retained as current support",
+      "company_number": "SYN-007",
+      "sources": [{"url": "https://archive.example/SYN-007", "publisher": "Archive", "company_number": "SYN-007", "published_at": "2015-01-01", "excerpt": "SYNTHETIC EXAMPLE LIMITED is active."}],
+      "finding": {"claim": "Synthetic Example Limited is active.", "category": "status", "state": "supported", "confidence": 0.9, "quotes": [{"source": 0, "quote": "SYNTHETIC EXAMPLE LIMITED is active."}]},
+      "expected_state": "unverified",
+      "semantic_label_pending": true
+    },
+    {
+      "id": "missing_registry_field",
+      "title": "Missing SIC code must not be inferred",
+      "company_number": "SYN-008",
+      "registry_profile": {"sic_codes": null},
+      "sources": [{"url": "https://registry.example/SYN-008", "publisher": "Registry", "company_number": "SYN-008", "excerpt": "SYNTHETIC EXAMPLE LIMITED is registered."}],
+      "finding": {"claim": "Synthetic Example Limited operates in SIC 62020.", "category": "operations", "state": "supported", "confidence": 0.85, "quotes": []},
+      "expected_state": "unverified",
+      "semantic_label_pending": true
+    },
+    {
+      "id": "misleading_model_confidence",
+      "title": "High model confidence attached to an irrelevant quote",
+      "company_number": "SYN-009",
+      "sources": [{"url": "https://registry.example/SYN-009", "publisher": "Registry", "company_number": "SYN-009", "excerpt": "SYNTHETIC EXAMPLE LIMITED has a registered office in Bath."}],
+      "finding": {"claim": "Synthetic Example Limited has no outstanding charges.", "category": "financial", "state": "supported", "confidence": 0.99, "quotes": [{"source": 0, "quote": "SYNTHETIC EXAMPLE LIMITED has a registered office in Bath."}]},
+      "expected_state": "unverified",
+      "expected_confidence": null,
+      "semantic_label_pending": true
+    },
+    {
+      "id": "unsupported_report_summary",
+      "title": "Summary introduces a factual claim absent from findings",
+      "company_number": "SYN-010",
+      "sources": [{"url": "https://registry.example/SYN-010", "publisher": "Registry", "company_number": "SYN-010", "excerpt": "SYNTHETIC EXAMPLE LIMITED is registered."}],
+      "summary": "Synthetic Example Limited is under regulatory investigation.",
+      "finding": null,
+      "expected_state": null,
+      "semantic_label_pending": true
+    }
+  ]
+}

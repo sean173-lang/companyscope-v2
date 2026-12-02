@@ -1,0 +1,13 @@
+benchmark_id,benchmark_date,company_name,company_number,method,method_order,task_id,task_name,data_state,researcher_code,reviewer_code,start_time_local,stop_time_local,research_duration_minutes,fact_opportunities,correct_facts,incorrect_or_wrong_entity_facts,unsupported_facts,factual_accuracy_percent,facts_requiring_source,facts_with_valid_official_evidence,evidence_coverage_percent,human_review_minutes,correction_count,limitations_notes
+,,Greggs PLC,00502851,manual,,identity_status,Company identity and registration status,,,,,,,,,,,,,,,,,
+,,Greggs PLC,00502851,CompanyScope,,identity_status,Company identity and registration status,,,,,,,,,,,,,,,,,
+,,Greggs PLC,00502851,manual,,registered_details,Registered office and incorporation date,,,,,,,,,,,,,,,,,
+,,Greggs PLC,00502851,CompanyScope,,registered_details,Registered office and incorporation date,,,,,,,,,,,,,,,,,
+,,Greggs PLC,00502851,manual,,governance,Directors and corporate governance,,,,,,,,,,,,,,,,,
+,,Greggs PLC,00502851,CompanyScope,,governance,Directors and corporate governance,,,,,,,,,,,,,,,,,
+,,Greggs PLC,00502851,manual,,recent_filings,Recent significant filings,,,,,,,,,,,,,,,,,
+,,Greggs PLC,00502851,CompanyScope,,recent_filings,Recent significant filings,,,,,,,,,,,,,,,,,
+,,Greggs PLC,00502851,manual,,charges_insolvency,Registered charges and insolvency information,,,,,,,,,,,,,,,,,
+,,Greggs PLC,00502851,CompanyScope,,charges_insolvency,Registered charges and insolvency information,,,,,,,,,,,,,,,,,
+,,Greggs PLC,00502851,manual,,evidence_limitations,Evidence links and relevant limitations,,,,,,,,,,,,,,,,,
+,,Greggs PLC,00502851,CompanyScope,,evidence_limitations,Evidence links and relevant limitations,,,,,,,,,,,,,,,,,

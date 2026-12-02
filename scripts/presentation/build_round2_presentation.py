@@ -80,15 +80,15 @@ SLIDES: list[dict[str, object]] = [
         },
     },
     {
-        "label": "POC + MVP",
-        "notes": "2:40–3:45 | The existing n8n proof of concept demonstrates a one-time, short-lived research authorization routed through FastAPI. It does not receive provider keys or database authority. The direct React/FastAPI app is the working MVP path. Both use the same backend research engine; registry and web evidence are structured into a report and saved with workspace-scoped history. The product now exposes governance, filings, risk, an evidence graph, snapshots and Ask CompanyScope. Demonstrate the saved workflow rather than starting a fresh paid research run.",
+        "label": "THE WORKING MVP",
+        "notes": "2:40–3:15 | The original Round 1 n8n POC routed a one-use authorization through the same FastAPI research service; this working MVP runs research directly from React. The user selects the registered company, explicitly confirms research, and reviews a workspace-scoped report with governance, filings, risk, evidence inspection, history and Ask CompanyScope. This is the app workflow, not an n8n demonstration. Now move to the saved company profile for the live walkthrough.",
         "text": {
-            "One engine. Two entry paths.": "One research workspace. Two paths.",
+            "One engine. Two entry paths.": "A direct, reviewable workflow.",
             "Authenticated access · explicit entity selection · server-side credentials": "Explicit company selection · backend-held credentials · evidence for review",
             "Browser app": "Direct app",
             "React · Supabase Auth": "CompanyScope MVP",
-            "n8n POC": "n8n POC",
-            "Single-use research grant": "One-use research grant",
+            "n8n POC": "Company research",
+            "Single-use research grant": "Explicit entity selection",
             "FastAPI": "FastAPI",
             "Companies House + Tavily": "Registry + web evidence",
             "GPT-4o-mini analysis": "One structured AI analysis",
@@ -103,8 +103,8 @@ SLIDES: list[dict[str, object]] = [
         },
     },
     {
-        "label": "LIVE DEMO · 90 SECONDS",
-        "notes": "3:45–5:15 | Live demo sequence, using the already saved Tesco PLC profile; do not initiate a new research run. (1) Open Overview and point out the selected entity, latest report and freshness/limitations. (2) Open Governance, then Filings and Risk, and show one concrete record with its official source link. (3) Open Evidence, click a claim or source, and show the inspector; explain that a quotation match is not semantic proof. (4) Open History to show dated reports/snapshots. (5) Ask CompanyScope: ‘What has changed since the previous research?’ and point to its cited retained records. If a live screen is unavailable, narrate these steps and use the reserved screenshot area only after genuine screenshots are captured. Do not imply the displayed example is a new or representative study.",
+        "label": "LIVE MVP DEMO · 3 MINUTES",
+        "notes": "3:15–6:15 | Live MVP demo using the already saved Tesco PLC profile; do not initiate a new research run. (1) Overview (30 sec): establish company identity, latest report, freshness and limitations. (2) Governance and Filings (45 sec): show one officer and one recent filing with its official link. (3) Risk (35 sec): show a registered charge and explain that registration is not proof of unpaid debt. (4) Evidence (30 sec): open a claim/source in the inspector; distinguish quote presence from semantic support. (5) History and Ask CompanyScope (40 sec): show dated reports, ask ‘What has changed since the previous research?’ and inspect cited retained records. If the authenticated app is unavailable, narrate only; do not substitute invented screenshots or imply this saved example is representative.",
         "text": {
             "From company to evidence.": "Follow one saved report.",
             "01": "01",
@@ -121,7 +121,7 @@ SLIDES: list[dict[str, object]] = [
     },
     {
         "label": "EVIDENCE & EVALUATION",
-        "notes": "5:15–6:35 | Be precise about the evidence. The saved 28 November Tesco research recorded 2,109 input and 693 output tokens, or 2,802 total, and 11.697 seconds for the OpenAI stage in one run. Three findings carried a persisted Supported disposition and two were Unverified; those labels are not human-reviewed semantic accuracy. In the original synthetic deterministic fixture, the frozen baseline matched 4/9 scored expectations and the current engine matched 8/9; the expanded set matched 36/36 deterministic checks across 13 synthetic cases. There were zero model calls in these evaluations. One conservative mismatch remains. These results demonstrate defined checks, not live model quality. Leave the manual benchmark placeholder until measurements are collected.",
+        "notes": "6:15–7:15 | Be precise about the evidence. The saved 28 November Tesco research recorded 2,109 input and 693 output tokens, or 2,802 total, and 11.697 seconds for the OpenAI stage in one run. Three findings carried a persisted Supported disposition and two were Unverified; those labels are not human-reviewed semantic accuracy. In the original synthetic deterministic fixture, the frozen baseline matched 4/9 scored expectations and the current engine matched 8/9; the expanded set matched 36/36 deterministic checks across 13 synthetic cases. There were zero model calls in these evaluations. One conservative mismatch remains. These results demonstrate defined checks, not live model quality. Leave the manual benchmark placeholder until measurements are collected.",
         "text": {
             "Companies change. Evidence must keep up.": "What we know—and what we do not.",
             "5.48m": "11.7s",
@@ -135,7 +135,7 @@ SLIDES: list[dict[str, object]] = [
     },
     {
         "label": "BUSINESS VALUE · SCENARIOS",
-        "notes": "6:35–7:35 | The financial model is deliberately a sensitivity exercise. It assumes €32,500 one-off implementation, €81.25 per hour as a labor proxy, 300 cases per year and 0.75 net hours saved per case in the base scenario, after review and rework. Under those assumptions, the base scenario is approximately −51% at 12 months and +16% at 36 months. Across conservative to optimistic assumptions, modeled ROI ranges from approximately −93% to +46% at 12 months and −82% to +202% at 36 months. None of the savings inputs is measured. The matched stopwatch benchmark must replace the savings assumption before presenting this as a business outcome. The saved AI token estimates are not provider invoices.",
+        "notes": "7:15–8:05 | The financial model is deliberately a sensitivity exercise. It assumes €32,500 one-off implementation, €81.25 per hour as a labor proxy, 300 cases per year and 0.75 net hours saved per case in the base scenario, after review and rework. Under those assumptions, the base scenario is approximately −51% at 12 months and +16% at 36 months. Across conservative to optimistic assumptions, modeled ROI ranges from approximately −93% to +46% at 12 months and −82% to +202% at 36 months. None of the savings inputs is measured. The matched stopwatch benchmark must replace the savings assumption before presenting this as a business outcome. The saved AI token estimates are not provider invoices.",
         "text": {
             "Prove it.Then scale.": ("Test value.", "Then decide."),
             "POC CLOSEOUT": "BASE CASE · ASSUMPTIONS",
@@ -153,7 +153,7 @@ SLIDES: list[dict[str, object]] = [
     },
     {
         "label": "RISK MANAGEMENT",
-        "notes": "7:35–8:25 | Three practical risks are wrong-entity attribution, incomplete or stale public records, and over-reliance on an AI interpretation. Controls include exact registration-number selection, official registry evidence for registry facts, visible source/date/coverage state, preserved contradictions, workspace authorization and qualified human review. The product does not infer that an empty PSC record proves no beneficial owner, that an outstanding charge proves debt distress, or that quote matching proves semantic support. Before any pilot, check tenant isolation and the end-to-end source-review workflow. Residual risk remains and should be owned by the firm sponsor and reviewers.",
+        "notes": "8:05–8:50 | Three practical risks are wrong-entity attribution, incomplete or stale public records, and over-reliance on an AI interpretation. Controls include exact registration-number selection, official registry evidence for registry facts, visible source/date/coverage state, preserved contradictions, workspace authorization and qualified human review. The product does not infer that an empty PSC record proves no beneficial owner, that an outstanding charge proves debt distress, or that quote matching proves semantic support. Before any pilot, check tenant isolation and the end-to-end source-review workflow. Residual risk remains and should be owned by the firm sponsor and reviewers.",
         "text": {
             "The work beforethe work.": ("Make risk", "visible and reviewable."),
             "50–250": "3",
@@ -172,7 +172,7 @@ SLIDES: list[dict[str, object]] = [
     },
     {
         "label": "EU AI ACT + DATA PROTECTION",
-        "notes": "8:25–9:10 | The compliance documents are preliminary screening, not legal opinions or certification. The stated UK use supports preliminary research and human review, not an automated legal or financial decision. The assessment does not identify an intended high-risk use on the current facts, but final classification depends on the actual intended purpose, role and context; reassess before deployment. For UK GDPR, controller/processor roles, lawful basis, notices, retention, rights handling, provider contracts and international transfers remain to be confirmed. The DPIA screen should be repeated against the actual pilot scale and data flows. EU/German use would add a separate EU AI Act/GDPR and local-law review before market entry.",
+        "notes": "8:50–9:35 | The compliance documents are preliminary screening, not legal opinions or certification. The stated UK use supports preliminary research and human review, not an automated legal or financial decision. The assessment does not identify an intended high-risk use on the current facts, but final classification depends on the actual intended purpose, role and context; reassess before deployment. For UK GDPR, controller/processor roles, lawful basis, notices, retention, rights handling, provider contracts and international transfers remain to be confirmed. The DPIA screen should be repeated against the actual pilot scale and data flows. EU/German use would add a separate EU AI Act/GDPR and local-law review before market entry.",
         "text": {
             "One engine. Two entry paths.": "Compliance is a gate—not a badge.",
             "Authenticated access · explicit entity selection · server-side credentials": "Preliminary UK assessment · confirm roles, use and actual pilot data before launch",
@@ -195,7 +195,7 @@ SLIDES: list[dict[str, object]] = [
     },
     {
         "label": "RECOMMENDATION",
-        "notes": "9:10–10:00 | Recommend completing the matched manual-versus-CompanyScope benchmark before making a value claim. Then, only if the company sponsor, reviewer capacity, privacy/security review and evidence quality are acceptable, propose a small supervised UK pilot with agreed measurements and stop/revise/go gates. Keep Germany as a later discovery market after UK evidence and a separate jurisdictional assessment. Do not claim a pilot is approved or underway. The deck has deliberate placeholders for the actual benchmark, final application screenshots and final visual makeover. Close with the decision question, then leave the remaining time for Q&A.",
+        "notes": "9:35–10:00 | Recommend completing the matched manual-versus-CompanyScope benchmark before making a value claim. Then, only if the company sponsor, reviewer capacity, privacy/security review and evidence quality are acceptable, propose a small supervised UK pilot with agreed measurements and stop/revise/go gates. Keep Germany as a later discovery market after UK evidence and a separate jurisdictional assessment. Do not claim a pilot is approved or underway. The deck has deliberate placeholders for the actual benchmark, final application screenshots and final visual makeover. Close with the decision question, then leave the remaining time for Q&A.",
         "text": {
             "Prove it.Then scale.": ("Prove the value.", "Then decide."),
             "POC CLOSEOUT": "NEXT DECISION",
@@ -465,7 +465,7 @@ def validate(path: Path) -> None:
         ):
             if required not in visible:
                 raise ValueError(f"Required content placeholder or result missing: {required}")
-        for required in ("Live demo sequence", "Germany", "Q&A"):
+        for required in ("Live MVP demo", "Germany", "Q&A"):
             if required.casefold() not in all_notes.casefold():
                 raise ValueError(f"Presenter notes are missing {required!r}")
         presentation = ET.fromstring(package.read("ppt/presentation.xml"))

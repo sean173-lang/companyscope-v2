@@ -1,34 +1,28 @@
-# Round 2 consulting package index
+# Round 2 submission package
 
-This package reuses repository evidence and distinguishes recorded observations from estimates and future work. It is a bootcamp consulting package, not a validated commercial deployment or legal opinion.
+This index reflects the instructor's clarification after the Round 1 **KEEP** decision. The original n8n POC and Round 1 materials are preserved. No separate POC recording is required. The package is a bootcamp consulting submission, not a validated deployment or legal opinion.
 
-| Requirement | Deliverable | Evidence/status |
-| --- | --- | --- |
-| Use case | [`mvp/use_case_definition.md`](../mvp/use_case_definition.md) | UK preliminary corporate due diligence; Germany future expansion. Segment is a hypothesis. |
-| POC and MVP | [`mvp/poc_mvp_documentation.md`](../mvp/poc_mvp_documentation.md) | Describes existing n8n POC, direct application workflow, saved runs, human review and limitations. |
-| LangSmith evidence | [`langsmith/`](../langsmith/README.md) | Genuine saved trace IDs and metadata; synthetic eval cases; calculated list-price model estimates are not actual bills. No raw trace export/screenshot was retained. |
-| Performance dashboard | [`dashboard/README.md`](../dashboard/README.md) | New packaged Round 2 Tableau workbook, supporting saved-run/evaluation/ROI datasets and metric documentation. Tableau rendering remains a manual check. Manual-vs-AI data remain blank. |
-| 12/36-month ROI | [`cost_estimation/round2_roi_scenarios.md`](../cost_estimation/round2_roi_scenarios.md); editable [`Excel model`](../cost_estimation/companyscope_round2_roi_model.xlsx) | Conservative/base/optimistic assumptions and linked formulas; refresh with actual benchmark/invoices before making a business claim. The spreadsheet was validated structurally and against the CSV calculations; app rendering remains a manual check. |
-| Risk assessment | [`compliance/round2_risk_register.md`](../compliance/round2_risk_register.md) | Qualitative likelihood/impact/residual ratings (1–5), not formal audit. |
-| EU AI Act | [`compliance/eu_ai_act_assessment.md`](../compliance/eu_ai_act_assessment.md) | Current-date preliminary applicability/classification screen, role questions, transparency/AI-literacy notes and documentation outline. |
-| GDPR | [`compliance/gdpr_data_protection_assessment.md`](../compliance/gdpr_data_protection_assessment.md) | Data-flow map, roles/bases as hypotheses, rights/transfers/retention and preliminary DPIA screen. |
-| Pilot and commercialization strategy | [`mvp/round2_strategy.md`](../mvp/round2_strategy.md) | Gated POC→supervised pilot→limited deployment, KPIs and future German discovery. |
-| Executive README | [`README.md`](../README.md) | Plain-language problem, value hypothesis, capabilities, limits, setup and repository map. |
-| Matched benchmark method | [`benchmark/round2_business_value_methodology.md`](../benchmark/round2_business_value_methodology.md) | Stopwatch, same-scope checklists, human-review protocol and blank CSV. |
-| Final presentation | [`presentation/CompanyScope_Round2_Executive_Presentation.pptx`](../presentation/CompanyScope_Round2_Executive_Presentation.pptx) | Editable ten-slide PowerPoint based on the Round 1 Obsidian design, with timed presenter notes, live demo sequence and honest placeholders for measurements/screenshots/final visual finish. Rendered through Keynote and all ten slides visually inspected. |
-| Submission readiness | [`docs/round2_submission_readiness.md`](round2_submission_readiness.md) | Requirement-by-requirement status, official-brief availability note and exact remaining manual tasks. |
-| Live demo sequence | [`presentation/round2_demo_sequence.md`](../presentation/round2_demo_sequence.md) | Concise 90-second walkthrough using the saved Tesco profile; no new research run. |
+| Requirement | Deliverable |
+| --- | --- |
+| Use case | [`mvp/use_case_definition.md`](../mvp/use_case_definition.md) |
+| Original n8n POC | [`n8n/workflow.json`](../n8n/workflow.json), [`n8n/workflow_documentation.md`](../n8n/workflow_documentation.md) |
+| POC documentation | [`mvp/poc_documentation.md`](../mvp/poc_documentation.md) |
+| Working MVP documentation and setup | [`mvp/mvp_documentation.md`](../mvp/mvp_documentation.md) |
+| ROI and risk | [`cost_estimation/roi_risk_assessment.md`](../cost_estimation/roi_risk_assessment.md), plus editable [`ROI workbook`](../cost_estimation/companyscope_round2_roi_model.xlsx) |
+| EU AI Act | [`compliance/eu_ai_act_compliance.md`](../compliance/eu_ai_act_compliance.md) |
+| GDPR | [`compliance/gdpr_documentation.md`](../compliance/gdpr_documentation.md) |
+| Strategy | [`mvp/strategic_plan.md`](../mvp/strategic_plan.md) |
+| Presentation and live sequence | [`CompanyScope Round 2 PPTX`](../presentation/CompanyScope_Round2_Executive_Presentation.pptx), [`three-minute demo sequence`](../presentation/round2_demo_sequence.md) |
+| Required MVP demo recording | **Manual task pending**; follow [`recording script`](../presentation/mvp_demo_recording_script.md) |
+| LangSmith evidence | [`langsmith/`](../langsmith/README.md): genuine retained trace metadata and calculated, not billed, token-cost estimates |
+| Performance dashboard | [`dashboard/README.md`](../dashboard/README.md): Tableau-ready saved-run, deterministic evaluation and assumption datasets; manual-vs-AI benchmark remains blank |
+| Readiness | [`docs/round2_submission_readiness.md`](round2_submission_readiness.md) |
+| Round 1 materials | Original Round 1 deck/PDF, Tableau workbook, n8n workflow and decision materials remain in place. |
 
-## Evidence and measurement boundary
+## Architecture alignment
 
-- Saved real-world research evidence is limited to Tesco PLC, with two persisted runs and several documented failures. It is not representative of the target segment.
-- Offline evaluation results are 4/9 in the frozen pre-upgrade historical baseline, 8/9 for the current engine on the same original fixture, and 36/36 checks on a separate 13-case expanded synthetic fixture. Semantic entailment and live model quality were not evaluated.
-- No manual-vs-AI timings, human-labelled accuracy, customer interviews, pilot adoption, actual billing totals, willingness-to-pay evidence or production-readiness assessment are present.
-- The 12/36-month ROI and cost scenarios are assumptions; inputs are explicitly editable. The risk scores are reasoned screening judgments. Compliance memos are preliminary and need review against the actual pilot data, provider contracts and deployment.
+The original n8n POC sends a one-use opaque authorization capability to a FastAPI execution route. The browser MVP calls the direct authenticated FastAPI research stream. They share the backend research service but are separate execution paths; n8n does not orchestrate normal app research, and there is no LangGraph implementation. See the MVP documentation and readiness checklist for this disclosed alignment gap.
 
-## Minimum remaining manual work
+## Measurement boundary
 
-1. Complete the Greggs PLC manual checklist and stopwatch; record actual notes in the blank CSV.
-2. Separately authorize and complete the matching CompanyScope research run, then time/score human review against the official records.
-3. If LangSmith trace screens/evaluator exports are required, sign in to the actual project and save genuine trace evidence with date/run attribution; no screenshot has been fabricated.
-4. Open and visually check the Round 2 deck, then update the benchmark placeholder only after the matched measurement is complete. Add a demo recording only if the submission instructions require it. No external customer interview, professional legal opinion or production certification is a bootcamp submission prerequisite.
+Saved live research examples and retained traces are genuine but limited. Synthetic deterministic evaluation is not human-labelled semantic accuracy. ROI/time-savings inputs remain assumptions; there is no completed manual-versus-MVP measurement. The actual MVP recording and live walkthrough are the remaining manual tasks.

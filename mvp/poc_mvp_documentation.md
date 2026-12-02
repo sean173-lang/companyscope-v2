@@ -2,7 +2,7 @@
 
 ## Executive summary
 
-CompanyScope has two related demonstrations. The **Round 1 n8n POC** demonstrates that an authenticated CompanyScope user can authorize a one-time research execution that n8n forwards to FastAPI. The **CompanyScope MVP** is the React/TypeScript and FastAPI application that performs research directly, persists workspace-scoped profiles and exposes corporate intelligence and evidence-review screens.
+CompanyScope has two related artifacts with separate execution paths. The **Round 1 n8n POC** demonstrates that an authenticated user can authorize a one-time research execution that n8n forwards to FastAPI. The **CompanyScope MVP** is the React/TypeScript and FastAPI application that performs research directly and persists workspace-scoped profiles. The browser MVP is not orchestrated by n8n; neither artifact uses LangGraph.
 
 ## Round 1 n8n POC
 
@@ -24,7 +24,7 @@ CompanyScope has two related demonstrations. The **Round 1 n8n POC** demonstrate
 - Exact company candidate selection and registry-backed company identity.
 - Companies House profile and bounded governance, filing, charges and insolvency retrieval; Tavily public search; one structured OpenAI analysis call in the existing research workflow.
 - Versioned corporate snapshots, historical reports, change records, source metadata and evidence-linked findings.
-- Progressive-disclosure company profile tabs and an interactive claim/source evidence graph with inspector.
+- Progressive-disclosure company profile tabs, evidence citations and a claim/source inspector.
 - Ask CompanyScope grounded in authorized saved records; session conversation state; no registry/Tavily requests from the question endpoint.
 - Snake, Esq. and other product features are preserved in the application; they are not material to the due-diligence benchmark.
 

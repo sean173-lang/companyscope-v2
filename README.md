@@ -14,9 +14,9 @@ Time savings, factual accuracy, commercial demand, customer adoption and ROI hav
 - Exact Companies House company selection and UK corporate research using Companies House data and public web search.
 - Saved company profiles, reports, versioned snapshots and corporate change history.
 - Progressive company-profile views for Overview, Governance, Filings, Risk, Evidence and History.
-- Evidence graph and inspector to review claims, sources, links, freshness, coverage and limitations.
+- Evidence tab, citations and source inspection for claims, links, freshness, coverage and limitations.
 - Ask CompanyScope question answering over selected company's retained records (present in the current working tree; Q&A history is session-only).
-- Optional n8n POC execution path that uses a short-lived, one-use authorization capability and calls FastAPI; credentials and database access remain backend-side.
+- Preserved Round 1 n8n POC that demonstrates a separate short-lived, one-use authorization path into FastAPI. The browser MVP calls FastAPI directly; n8n does not orchestrate normal app research. The instructor confirmed the React/FastAPI MVP architecture is acceptable when it demonstrates the required functionality and connects to the research engine.
 - SNAKE, ESQ. — The Billable Hour, and the existing Obsidian-styled interface.
 
 ## Limitations and human review
@@ -28,7 +28,9 @@ The repository includes two successful saved Tesco PLC research records and veri
 ## POC and MVP evidence
 
 - POC workflow and security boundary: [`n8n/workflow.json`](n8n/workflow.json) and [`n8n/workflow_documentation.md`](n8n/workflow_documentation.md).
-- Product workflow and evidence limitations: [`mvp/poc_mvp_documentation.md`](mvp/poc_mvp_documentation.md).
+- Concise n8n POC description: [`mvp/poc_documentation.md`](mvp/poc_documentation.md).
+- MVP installation, configuration and execution: [`mvp/mvp_documentation.md`](mvp/mvp_documentation.md).
+- Use case and strategy: [`mvp/use_case_definition.md`](mvp/use_case_definition.md), [`mvp/strategic_plan.md`](mvp/strategic_plan.md).
 - Saved, sanitized research evidence: [`docs/evidence/`](docs/evidence/).
 - Offline deterministic evaluation: [`backend/evaluation/BASELINE.md`](backend/evaluation/BASELINE.md).
 
@@ -116,4 +118,4 @@ The Round 1 Tableau workbook focuses on general UK register statistics. The sepa
 
 ## Round 2 package
 
-Start at [`docs/round2_package_index.md`](docs/round2_package_index.md) for the use case, POC/MVP description, LangSmith evidence, performance dashboard, ROI scenarios, risk matrix, AI Act/GDPR screening and staged strategy. The requirement-by-requirement status and remaining manual actions are in [`docs/round2_submission_readiness.md`](docs/round2_submission_readiness.md). The legal/compliance files are preliminary bootcamp assessments, not legal opinions or certification. The manual comparison, Tableau rendering check, presentation rendering check and any requested demo recording remain human tasks; none has been fabricated.
+Start at [`docs/round2_package_index.md`](docs/round2_package_index.md) for the clarified submission map. The combined [`ROI and risk assessment`](cost_estimation/roi_risk_assessment.md), [`EU AI Act assessment`](compliance/eu_ai_act_compliance.md), [`GDPR documentation`](compliance/gdpr_documentation.md) and [`strategic plan`](mvp/strategic_plan.md) use the existing analysis. The requirement-by-requirement status and remaining manual actions are in [`docs/round2_submission_readiness.md`](docs/round2_submission_readiness.md). Assessments are preliminary, not legal opinions or certification. The manual comparison and required MVP recording remain manual tasks; neither is fabricated.

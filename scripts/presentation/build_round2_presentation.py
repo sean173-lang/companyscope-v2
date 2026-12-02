@@ -121,7 +121,7 @@ SLIDES: list[dict[str, object]] = [
     },
     {
         "label": "USER-REPORTED BENCHMARK · n=1",
-        "notes": "6:15–7:15 | The founder reports a matched Greggs PLC (00502851) task on 2 December 2026: 30 minutes manual research; 24 seconds automated CompanyScope research; 3 minutes human review; and 3.4 minutes combined assisted time. The difference is 26.6 minutes, or 88.67% of the manual time. The founder also reports that their review found no incorrect or missing information. This is one user-reported company/task (n=1), with possible familiarity and order bias. There is no fact-opportunity denominator or independent quality adjudication, so it is not an accuracy score. Local saved research metadata contains Tesco runs, not a Greggs run, and does not independently corroborate the 24-second timing. Separately, deterministic synthetic tests matched 4/9 historical, 8/9 current and 36/36 expanded checks; these are not semantic AI accuracy.",
+        "notes": "6:15–7:15 | The founder reports a matched Greggs PLC (00502851) task on 2 December 2026: 30 minutes manual research; 24 seconds automated CompanyScope end-to-end research; 3 minutes human review; and 3.4 minutes combined assisted time. The difference is 26.6 minutes, or 88.67% of the manual time. Separately, the user inspected LangSmith trace 329cf833-c718-4b95-8ada-f13379daab7a: run companyscope.round1.corporate_research, succeeded, GB, backend duration 19.194724 seconds, seven findings (five labelled supported and two unverified). The trace's company-name SHA-256 a761972403b21397c969868ce2d6c094ae0ab5865b9c5b1876a5ca86cb094c5d matches lowercase greggs plc, corroborating identity. The trace view hashes the company name and summary. The exact link between that trace and the separately timed 24-second benchmark execution is not independently established; backend and end-to-end timings must remain distinct. The founder also reports their review found no incorrect or missing information. This is one user-reported company/task (n=1), with possible familiarity and order bias. There is no fact-opportunity denominator or independent quality adjudication, so neither the user observation nor five trace dispositions is an accuracy score. No token usage or cost metadata was shown. Separately, deterministic synthetic tests matched 4/9 historical, 8/9 current and 36/36 expanded checks; these are not semantic AI accuracy.",
         "text": {
             "Companies change. Evidence must keep up.": "One matched task. A measurable difference.",
             "5.48m": "26.6 min",
@@ -130,7 +130,7 @@ SLIDES: list[dict[str, object]] = [
             "Dissolutions in 2025–26 · +8.31% YoY": "user-reported reduction · n=1",
             "Dissolutions +8.31%\nIncorporations +1.67%": "30 min manual\n3.4 min assisted total",
             "Refresh company status before relying on old evidence.": "Founder reported zero issues found; not independently quality-validated.",
-            "Companies House · Table A1\nTableau: 10 years · 7 metrics": "One company/task · possible familiarity bias\nNo universal accuracy claim",
+            "Companies House · Table A1\nTableau: 10 years · 7 metrics": "19.19 sec backend trace · separate from timed run\nCompany identity corroborated · n=1 benchmark",
         },
     },
     {
@@ -464,7 +464,19 @@ def validate(path: Path) -> None:
         ):
             if required not in visible:
                 raise ValueError(f"Required content placeholder or result missing: {required}")
-        for required in ("Live MVP demo", "Germany", "Q&A", "4/9", "8/9", "36/36", "familiarity"):
+        for required in (
+            "Live MVP demo",
+            "Germany",
+            "Q&A",
+            "4/9",
+            "8/9",
+            "36/36",
+            "familiarity",
+            "329cf833-c718-4b95-8ada-f13379daab7a",
+            "19.194724 seconds",
+            "exact link",
+            "No token usage or cost metadata",
+        ):
             if required.casefold() not in all_notes.casefold():
                 raise ValueError(f"Presenter notes are missing {required!r}")
         presentation = ET.fromstring(package.read("ppt/presentation.xml"))

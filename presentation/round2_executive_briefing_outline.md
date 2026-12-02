@@ -24,7 +24,7 @@ Contrast the Round 1 n8n POC (one-time capability to FastAPI, no JWT/provider cr
 
 ## Slide 4 — User-reported benchmark
 
-Present the founder-reported Greggs PLC result (n=1): 30 minutes manual, 24 seconds automated research, 3 minutes review, 3.4 minutes combined workflow, 26.6 minutes saved and 88.67% reduction. State that possible founder familiarity bias exists, the review found no issues but had no fact denominator, and no independent quality validation was done. Local saved run metadata is Tesco, not Greggs; it does not corroborate the 24-second timing.
+Present the founder-reported Greggs PLC result (n=1): 30 minutes manual, 24 seconds automated end-to-end research, 3 minutes review, 3.4 minutes combined workflow, 26.6 minutes saved and 88.67% reduction. Separately report the user-inspected LangSmith trace: 19.194724 seconds backend duration, seven findings (five labelled supported and two unverified), with the company-name hash matching lowercase `greggs plc`. Make clear the trace identity is corroborated but its exact connection to the timed 24-second run is unverified. The review found no issues but had no fact denominator; neither review nor trace labels are an accuracy score. Possible founder familiarity bias and no independent quality validation remain limitations.
 
 Retain separate synthetic evaluation evidence in presenter notes or the supporting dashboard: frozen baseline 4/9; current rerun on the same fixture 8/9; expanded suite 36/36 deterministic checks over 13 synthetic cases. No model calls, semantic entailment score or live model-quality evaluation.
 

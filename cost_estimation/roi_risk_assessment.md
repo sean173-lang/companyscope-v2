@@ -41,7 +41,7 @@ For illustration only, apply that one reported time difference to **100 checks/m
 
 For an illustrative net ROI only, this benchmark-derived gross value is compared with the existing **Base** scenario cost assumptions (€37,487.18 at 12 months; €47,461.54 at 36 months). That yields approximately **−29.0% at 12 months** and **+68.1% at 36 months** using `net ROI = (gross labor value − all-in modeled cost) ÷ all-in modeled cost`. The 12/36-month net figures remain scenarios: check volume, hourly value, recurring and implementation costs, FX, and repeated performance are not validated. Gross labor value is not revenue, cash savings, guaranteed savings or net ROI.
 
-The user reported that no incorrect or missing information was identified during their review. No fact-opportunity denominator, independent adjudication or evidence-coverage score was recorded, so this is not a factual-accuracy rate. The founder may be more familiar with the workflow than a typical user (familiarity/order bias); this one task does not establish typical performance or universal accuracy. A repository search found no retained Greggs run metadata to corroborate the 24-second duration; the saved run metadata available locally is for Tesco. See [`../benchmark/round2_greggs_20261202_results.csv`](../benchmark/round2_greggs_20261202_results.csv).
+The user reported that no incorrect or missing information was identified during their review. No fact-opportunity denominator, independent adjudication or evidence-coverage score was recorded, so this is not a factual-accuracy rate. The founder may be more familiar with the workflow than a typical user (familiarity/order bias); this one task does not establish typical performance or universal accuracy. A user-inspected LangSmith trace corroborates Greggs identity and records a separate 19.194724-second backend duration. It is not established as the exact 24-second end-to-end benchmark run, so the benchmark timing remains user-reported. Saved research run metadata available locally is for Tesco. See [`../benchmark/round2_greggs_20261202_results.csv`](../benchmark/round2_greggs_20261202_results.csv) and [`../langsmith/README.md`](../langsmith/README.md).
 
 ## Replace assumptions after further benchmarking
 
@@ -49,7 +49,7 @@ Update annual cases only from an explicitly stated workload scenario; replace th
 
 ## Interpretation boundary
 
-Only two saved Tesco runs provide retained token usage; no Greggs run metadata is present to corroborate the founder-reported benchmark timing. Token-rate figures are calculated estimates, not provider-billed amounts. The one manual-versus-assisted comparison is a user-reported n=1 observation and does not establish typical savings, factual accuracy, customer ROI, revenue, demand or willingness to pay.
+Only two saved Tesco runs provide retained token usage. The separate Greggs LangSmith trace has no token or cost metadata and is not proven to be the timed benchmark execution. Token-rate figures are calculated estimates, not provider-billed amounts. The one manual-versus-assisted comparison is a user-reported n=1 observation and does not establish typical savings, factual accuracy, customer ROI, revenue, demand or willingness to pay.
 
 
 ---

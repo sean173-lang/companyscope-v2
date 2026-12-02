@@ -7,7 +7,7 @@ Compare the time and review effort for one small, preliminary UK corporate due d
 ## Company and fixed scope
 
 - **Company:** Greggs PLC, Companies House number **00502851**.
-- **Prior-work check:** repository search found Tesco PLC as the real company in saved research evidence. Before beginning, check the relevant CompanyScope workspace for an existing Greggs profile/run. Record any previous run; do not describe it as a new-company test if one exists.
+- **Prior-work check:** the retained saved research reports initially reviewed for the benchmark were Tesco PLC reports. A later user-inspected LangSmith trace corroborates a Greggs PLC run identity, but it does not provide a retained report or independently tie its duration to the benchmark stopwatch result; see the corroboration note below. Before describing this as a new-company test, check the relevant CompanyScope workspace for any prior Greggs profile/run.
 - **Manual source starting point:** [official Companies House company profile](https://find-and-update.company-information.service.gov.uk/company/00502851). Official links for filing history, officers, PSC, charges and insolvency are in the [manual checklist](round2_manual_checklist.md).
 - **Matching scope:** identity/status; registered office/incorporation date; officers and reported significant control; up to three relevant filings in the preceding 12 months; charge counts/status and up to three recent charge entries; insolvency page state; evidence links and limitations.
 - Do not expand either method's scope after reviewing the other method's results.
@@ -51,7 +51,7 @@ This is one company/task (`n=1`) and a user-reported measurement. The founder ma
 
 ## Existing evidence to reuse and interpretation boundary
 
-The repository contains a deterministic synthetic corporate research evaluation and saved Tesco real-run/trace evidence. A local search found no retained Greggs research run or timestamps that could independently corroborate this benchmark. The founder reported the completed Greggs results on 2 December 2026; these user-reported timings are recorded in [`round2_greggs_20261202_results.csv`](round2_greggs_20261202_results.csv). Existing provider usage records include null cost values; do not estimate actual spend from token counts alone.
+The repository contains a deterministic synthetic corporate research evaluation, saved Tesco runs, and now a user-inspected Greggs LangSmith trace. Trace `329cf833-c718-4b95-8ada-f13379daab7a` records a successful GB `companyscope.round1.corporate_research` run with a 19.194724-second backend duration and seven findings (five labelled supported, two unverified). Its company-name SHA-256 matches lowercase `greggs plc`, corroborating the company identity. The trace's backend duration is distinct from the founder-reported 24-second end-to-end timing. The exact connection between that trace and the timed benchmark execution has not been independently established, so it does not corroborate the benchmark's duration. Two original trace screenshots are preserved under [`../langsmith/screenshots/`](../langsmith/screenshots/). The trace shows no token or cost metadata. Its supported labels are not an accuracy score. The founder-reported benchmark timings are recorded in [`round2_greggs_20261202_results.csv`](round2_greggs_20261202_results.csv). Existing provider usage records include null cost values; do not infer actual spend from trace duration or finding counts.
 
 ## How results may be used later
 

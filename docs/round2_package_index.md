@@ -14,8 +14,8 @@ This index reflects the instructor's clarification after the Round 1 **KEEP** de
 | Strategy | [`mvp/strategic_plan.md`](../mvp/strategic_plan.md) |
 | Presentation and live sequence | [`CompanyScope Round 2 PPTX`](../presentation/CompanyScope_Round2_Executive_Presentation.pptx), [`three-minute demo sequence`](../presentation/round2_demo_sequence.md) |
 | Required MVP demo recording | **Manual task pending**; follow [`recording script`](../presentation/mvp_demo_recording_script.md) |
-| LangSmith evidence | [`langsmith/`](../langsmith/README.md): genuine retained trace metadata and calculated, not billed, token-cost estimates |
-| Performance dashboard | [`dashboard/README.md`](../dashboard/README.md): updated Tableau workbook, seven-view dataset, user-reported Greggs benchmark and separate deterministic/ROI evidence |
+| LangSmith evidence | [`langsmith/`](../langsmith/README.md): retained trace metadata, two original Greggs screenshots, and calculated/not-billed token estimates for prior Tesco runs; no Greggs token or cost claim |
+| Performance dashboard | [`dashboard/README.md`](../dashboard/README.md): updated Tableau workbook, seven-view dataset, user-reported Greggs benchmark, separately reported LangSmith backend duration, and deterministic/ROI evidence |
 | Readiness | [`docs/round2_submission_readiness.md`](round2_submission_readiness.md) |
 | Round 1 materials | Original Round 1 deck/PDF, Tableau workbook, n8n workflow and decision materials remain in place. |
 
@@ -25,4 +25,4 @@ The original n8n POC sends a one-use opaque authorization capability to a FastAP
 
 ## Measurement boundary
 
-The founder-reported Greggs result is one company/task (n=1), is not independently validated and may be affected by familiarity bias. It does not establish typical time savings or accuracy. The €50/hour and 100 checks/month ROI inputs are assumptions; gross labor value is distinct from cost-adjusted net ROI. Synthetic deterministic evaluation is not semantic accuracy. The actual MVP recording, live walkthrough and Tableau visual check remain manual tasks.
+The founder-reported Greggs result is one company/task (n=1), is not independently validated and may be affected by familiarity bias. A LangSmith trace independently corroborates company identity and records a 19.194724-second backend duration, but the exact link to the 24-second timed end-to-end benchmark is unverified. Neither trace finding dispositions nor the user's no-issues observation establish accuracy. The €50/hour and 100 checks/month ROI inputs are assumptions; gross labor value is distinct from cost-adjusted net ROI. Synthetic deterministic evaluation is not semantic accuracy. The actual MVP recording, live walkthrough and Tableau visual check remain manual tasks.

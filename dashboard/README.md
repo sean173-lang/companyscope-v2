@@ -4,11 +4,11 @@
 
 [`companyscope_round2_performance.twbx`](companyscope_round2_performance.twbx) is a new packaged executive dashboard built from retained CompanyScope research and offline evaluation evidence. It is separate from the original Round 1 register-statistics workbook, which remains unchanged.
 
-The dashboard contains seven views: the founder-reported Greggs benchmark, recorded provider latency, persisted finding dispositions, deterministic evaluation results, recorded model token usage, calculated token-rate cost estimates, and ROI scenarios. The benchmark reports one matched task (n=1); it is not independent quality validation. The €26,600 annual gross labor-value illustration assumes €50/hour and 100 checks/month; net ROI separately deducts modeled costs. It is not a forecast or guaranteed saving.
+The dashboard contains seven views: the founder-reported Greggs benchmark, recorded execution latency, persisted finding dispositions, deterministic evaluation results, recorded model token usage, calculated token-rate cost estimates, and ROI scenarios. Execution latency keeps the Tesco provider stages separate from the verified Greggs LangSmith backend duration. The benchmark reports one matched task (n=1); the Greggs trace's connection to that exact timed execution is unverified. It is not independent quality validation. The €26,600 annual gross labor-value illustration assumes €50/hour and 100 checks/month; net ROI separately deducts modeled costs. It is not a forecast or guaranteed saving.
 
 See [`round2_performance_dashboard_documentation.md`](round2_performance_dashboard_documentation.md) for metric definitions and refresh instructions, and [`round2_dashboard_validation.md`](round2_dashboard_validation.md) for automated checks and the outstanding manual Tableau rendering check.
 
-The packaged workbook embeds its Hyper extract and a copy of the normalized chart CSV. The editable support datasets remain alongside it: `companyscope_performance_dashboard_data.csv`, `companyscope_provider_latencies.csv`, `round2_roi_scenarios.csv`, and [`../benchmark/round2_greggs_20261202_results.csv`](../benchmark/round2_greggs_20261202_results.csv).
+The packaged workbook embeds its Hyper extract and a copy of the normalized chart CSV. The editable support datasets remain alongside it: `companyscope_performance_dashboard_data.csv`, `companyscope_provider_latencies.csv`, `round2_roi_scenarios.csv`, and [`../benchmark/round2_greggs_20261202_results.csv`](../benchmark/round2_greggs_20261202_results.csv). The trace record and original screenshots are documented in [`../langsmith/README.md`](../langsmith/README.md).
 
 Rebuild from the repository root with the existing Tableau Hyper API environment:
 

@@ -33,6 +33,7 @@ ROUND1 = ROOT / "dashboard/companyscope_corporate_register_intelligence.twbx"
 OUTPUT = ROOT / "dashboard/companyscope_round2_performance.twbx"
 SAVED_RUNS = ROOT / "dashboard/companyscope_saved_research_runs.csv"
 LATENCIES = ROOT / "dashboard/companyscope_provider_latencies.csv"
+LANGSMITH_TRACES = ROOT / "langsmith/trace_evidence.csv"
 EVALUATION = ROOT / "dashboard/companyscope_deterministic_evaluation_summary.csv"
 ROI = ROOT / "dashboard/round2_roi_scenarios.csv"
 BENCHMARK = ROOT / "benchmark/round2_greggs_20261202_results.csv"
@@ -44,7 +45,7 @@ DS_NAME = "federated.1diti611k79sw9143ldkd1pc3b4t"
 DS_CAPTION = "companyscope_round2_performance"
 CONNECTION_NAME = "textscan.14jhkac0c1grti1gs4scd146354y"
 CHARTS = {
-    "Provider latency": ("Provider latency (milliseconds)", "Bar"),
+    "Execution latency": ("Provider and backend durations (milliseconds)", "Bar"),
     "Saved finding dispositions": ("Latest saved report · recorded disposition labels", "Bar"),
     "Deterministic evaluation": ("Synthetic evaluation · deterministic checks only", "Bar"),
     "Model token consumption": ("Recorded model tokens by analysis call", "Bar"),
@@ -131,7 +132,7 @@ def _make_chart_rows() -> list[dict[str, str]]:
     for item in latencies:
         rows.append(
             _chart_row(
-                "Provider latency",
+                "Execution latency",
                 item["provider"],
                 item["operation"],
                 float(item["latency_ms"]),
@@ -140,6 +141,24 @@ def _make_chart_rows() -> list[dict[str, str]]:
                 "Recorded provider latency for one saved Tesco PLC research run on 2026-11-28; not a trend.",
             )
         )
+
+    greggs_trace = next(
+        (row for row in _read_csv(LANGSMITH_TRACES) if row["trace_id"] == "329cf833-c718-4b95-8ada-f13379daab7a"),
+        None,
+    )
+    if greggs_trace is None or greggs_trace["backend_duration_seconds"] != "19.194724":
+        raise ValueError("Verified Greggs LangSmith trace duration is missing or changed")
+    rows.append(
+        _chart_row(
+            "Execution latency",
+            "Greggs · LangSmith backend duration",
+            "LangSmith corporate_research trace",
+            round(float(greggs_trace["backend_duration_seconds"]) * 1000, 3),
+            "milliseconds",
+            "actual_recorded",
+            "User-inspected LangSmith trace 329cf833-c718-4b95-8ada-f13379daab7a; backend duration 19.194724 seconds. Company identity hash matches lowercase greggs plc. Exact linkage to the separate 24-second end-to-end benchmark run is not independently established.",
+        )
+    )
 
     evidence = __import__("json").loads(LATEST_EVIDENCE.read_text(encoding="utf-8"))
     disposition_counts = evidence["verification_state_counts"]
@@ -482,7 +501,7 @@ def _make_dashboard() -> ET.Element:
             lines=[(number, "#D8B4FE" if i < 3 else "#A78BFA", 15, True), (label, "#F4F4F8", 8, False)],
         )
     chart_specs = [
-        ("Provider latency", 0, 13500, 50000, 19000, 112),
+        ("Execution latency", 0, 13500, 50000, 19000, 112),
         ("Saved finding dispositions", 50000, 13500, 50000, 19000, 114),
         ("Deterministic evaluation", 0, 32500, 50000, 19000, 116),
         ("Model token consumption", 50000, 32500, 50000, 19000, 118),
@@ -501,7 +520,7 @@ def _make_dashboard() -> ET.Element:
         id_=124,
         lines=[
             ("READ THIS BEFORE INTERPRETING THE CHARTS", "#D8B4FE", 10, True),
-            ("Benchmark: founder-reported Greggs PLC timings, one company/task (n=1); possible familiarity bias; not independently validated. Saved run metadata here is Tesco, not Greggs.", "#F4F4F8", 8, False),
+            ("Benchmark: founder-reported Greggs PLC timings, one company/task (n=1); possible familiarity bias; not independently validated. LangSmith independently shows a 19.195-second backend trace, but its linkage to the 24-second timed run is unverified.", "#F4F4F8", 8, False),
             ("Evidence: 3 Supported / 2 Unverified are persisted disposition labels. Exact quote presence or registry attribution does not prove semantic entailment or factual accuracy.", "#A5A8B5", 8, False),
             ("Evaluation: 4/9 historical, 8/9 current and 36/36 expanded are synthetic deterministic checks; zero model calls and no live AI-accuracy score.", "#A5A8B5", 8, False),
             ("€26,600 is potential annual gross labor value at assumed €50/hour and 100 checks/month. Gross value excludes costs; benchmark-based net ROI is shown separately from legacy scenarios.", "#A5A8B5", 8, False),
@@ -691,8 +710,8 @@ def _verify_package(path: Path, rows: list[dict[str, str]]) -> None:
                 raise ValueError(f"Dashboard caveat is missing: {text}")
         if b"actual_recorded" not in archive.read(CSV_REL):
             raise ValueError("Packaged source CSV is missing its actual-record label")
-    if len(rows) != 27:
-        raise ValueError(f"Expected 27 chart observations, got {len(rows)}")
+    if len(rows) != 28:
+        raise ValueError(f"Expected 28 chart observations, got {len(rows)}")
 
 
 def main() -> None:

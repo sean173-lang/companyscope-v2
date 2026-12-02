@@ -35,6 +35,7 @@ SAVED_RUNS = ROOT / "dashboard/companyscope_saved_research_runs.csv"
 LATENCIES = ROOT / "dashboard/companyscope_provider_latencies.csv"
 EVALUATION = ROOT / "dashboard/companyscope_deterministic_evaluation_summary.csv"
 ROI = ROOT / "dashboard/round2_roi_scenarios.csv"
+BENCHMARK = ROOT / "benchmark/round2_greggs_20261202_results.csv"
 LATEST_EVIDENCE = ROOT / "docs/evidence/tesco_plc_20261128T075724Z.json"
 HYPER_REL = "Data/Extracts/companyscope_round2_performance.hyper"
 CSV_REL = "Data/companyscope_performance_dashboard_data.csv"
@@ -48,7 +49,8 @@ CHARTS = {
     "Deterministic evaluation": ("Synthetic evaluation · deterministic checks only", "Bar"),
     "Model token consumption": ("Recorded model tokens by analysis call", "Bar"),
     "Calculated model cost": ("Calculated token-rate estimate (micro-USD)", "Bar"),
-    "ROI scenarios": ("Scenario ROI · assumptions, not measured savings", "Bar"),
+    "ROI scenarios": ("ROI scenarios · assumptions plus one reported timing result", "Bar"),
+    "Business value benchmark": ("Greggs PLC · founder-reported timings · n=1", "Bar"),
 }
 DATA_COLUMNS = [
     ("dashboard_view", "Dashboard View", "string", "dimension", "nominal"),
@@ -101,6 +103,31 @@ def _make_chart_rows() -> list[dict[str, str]]:
         raise ValueError("Provider latency dataset must contain the three recorded latest-run stages")
 
     rows: list[dict[str, str]] = []
+    benchmark = _read_csv(BENCHMARK)
+    benchmark_values = {(row["method"], row["measure"]): row for row in benchmark}
+    required_measurements = [
+        ("Manual", "research_duration", "Manual research"),
+        ("CompanyScope", "automated_research_duration", "CompanyScope automated"),
+        ("CompanyScope", "human_review_effort", "Human review"),
+        ("CompanyScope", "combined_assisted_workflow", "Combined assisted workflow"),
+        ("Comparison", "time_saved", "Time saved"),
+    ]
+    for method, measure, label in required_measurements:
+        item = benchmark_values[(method, measure)]
+        value = float(item["value"])
+        if item["unit"] == "seconds":
+            value /= 60
+        rows.append(
+            _chart_row(
+                "Business value benchmark",
+                label,
+                "User-reported · minutes",
+                value,
+                "minutes",
+                item["evidence_type"],
+                f"{item['notes']} Greggs PLC (00502851), 2026-12-02; one company/task (n=1).",
+            )
+        )
     for item in latencies:
         rows.append(
             _chart_row(
@@ -207,10 +234,11 @@ def _make_chart_rows() -> list[dict[str, str]]:
                 f"{item['horizon_months']} months",
                 float(item["net_roi_percent"]),
                 "net ROI percent",
-                "scenario_assumption",
+                item["data_classification"],
                 (
-                    f"{item['annual_cases_assumption']} cases/year; {item['net_hours_saved_per_case_assumption']} net hours saved/case; "
-                    f"€{item['labor_value_rate_eur_per_hour_assumption']}/hour; costs and FX are scenario assumptions."
+                    f"Potential gross labor value €{float(item['labor_value_eur']):,.0f}; {item['annual_cases_assumption']} checks/year; "
+                    f"€{item['labor_value_rate_eur_per_hour_assumption']}/hour. "
+                    f"{'Time saving draws on one founder-reported Greggs task; volume, rate and costs are assumptions.' if item['data_classification'] == 'user_reported_measurement_plus_assumptions' else 'All inputs are scenario assumptions.'}"
                 ),
             )
         )
@@ -405,11 +433,11 @@ def _make_dashboard() -> ET.Element:
     title = ET.SubElement(options, "title")
     title_fmt = ET.SubElement(title, "formatted-text")
     _run(title_fmt, "CompanyScope · Performance & Reliability", color="#F4F4F8", size=18, bold=True)
-    _run(title_fmt, "  /  Round 2 executive view", color="#E8BD67", size=10)
+    _run(title_fmt, "  /  Round 2 executive view", color="#D8B4FE", size=10)
     style = ET.SubElement(dashboard, "style")
     rule = ET.SubElement(style, "style-rule", {"element": "dash-container"})
     ET.SubElement(rule, "format", {"attr": "background-color", "id": "dash-zone_3", "value": "#090B12"})
-    ET.SubElement(dashboard, "size", {"maxheight": "1180", "maxwidth": "1440", "minheight": "1180", "minwidth": "1440"})
+    ET.SubElement(dashboard, "size", {"maxheight": "1440", "maxwidth": "1440", "minheight": "1440", "minwidth": "1440"})
     sources = ET.SubElement(dashboard, "datasources")
     ET.SubElement(sources, "datasource", {"caption": DS_CAPTION, "name": DS_NAME})
     dependencies = ET.SubElement(dashboard, "datasource-dependencies", {"datasource": DS_NAME})
@@ -425,14 +453,23 @@ def _make_dashboard() -> ET.Element:
         w=100000,
         h=4500,
         id_=100,
-        lines=[("MEASURED RUN EVIDENCE  ·  SYNTHETIC CHECKS  ·  ASSUMPTION-BASED ROI", "#E8BD67", 10, True)],
+        lines=[("USER-REPORTED BENCHMARK  ·  SYNTHETIC CHECKS  ·  ILLUSTRATIVE ROI", "#D8B4FE", 10, True)],
         background="#090B12",
     )
+    benchmark_rows = _read_csv(BENCHMARK)
+    metrics = {(item["method"], item["measure"]): item for item in benchmark_rows}
+    annual_gross = next(
+        item for item in _read_csv(ROI)
+        if item["scenario"] == "Benchmark-based illustration" and item["horizon_months"] == "12"
+    )
+    reported_errors = metrics[("Review", "errors_or_missing_items_reported")]["value"]
+    time_saved = float(metrics[("Comparison", "time_saved")]["value"])
+    time_reduction = float(metrics[("Comparison", "time_reduction")]["value"])
     kpis = [
-        ("2", "persisted Tesco reports · actual saved records"),
-        ("11,697 ms", "latest recorded OpenAI latency · one run"),
-        ("2,802 tokens", "latest recorded input + output"),
-        ("NOT MEASURED", "manual comparison · reviewer effort · savings"),
+        (f"{time_saved:g} min", "user-reported time saved · Greggs · n=1"),
+        (f"{time_reduction:.2f}%", "user-reported time reduction · n=1"),
+        (f"€{float(annual_gross['labor_value_eur']):,.0f}", "potential annual gross value · assumed volume/rate"),
+        (f"{reported_errors} reported", "items found in review · not accuracy validation"),
     ]
     for i, (number, label) in enumerate(kpis):
         _text_zone(
@@ -442,7 +479,7 @@ def _make_dashboard() -> ET.Element:
             w=25000,
             h=9000,
             id_=102 + i * 2,
-            lines=[(number, "#9B87F5" if i < 3 else "#E8BD67", 15, True), (label, "#F4F4F8", 8, False)],
+            lines=[(number, "#D8B4FE" if i < 3 else "#A78BFA", 15, True), (label, "#F4F4F8", 8, False)],
         )
     chart_specs = [
         ("Provider latency", 0, 13500, 50000, 19000, 112),
@@ -451,22 +488,24 @@ def _make_dashboard() -> ET.Element:
         ("Model token consumption", 50000, 32500, 50000, 19000, 118),
         ("Calculated model cost", 0, 51500, 50000, 19000, 120),
         ("ROI scenarios", 50000, 51500, 50000, 19000, 122),
+        ("Business value benchmark", 0, 70500, 50000, 17000, 126),
     ]
     for chart, x, y, w, h, id_ in chart_specs:
         ET.SubElement(root_zone, "zone", {"h": str(h), "id": str(id_), "name": chart, "show-title": "true", "w": str(w), "x": str(x), "y": str(y)})
     _text_zone(
         root_zone,
         x=0,
-        y=70500,
+        y=88500,
         w=100000,
-        h=28500,
+        h=11500,
         id_=124,
         lines=[
-            ("READ THIS BEFORE INTERPRETING THE CHARTS", "#E8BD67", 10, True),
-            ("Actuals: latency and usage are retained for one Tesco PLC run; two successful reports are from one company. They are not a performance trend or representative sample.", "#F4F4F8", 8, False),
+            ("READ THIS BEFORE INTERPRETING THE CHARTS", "#D8B4FE", 10, True),
+            ("Benchmark: founder-reported Greggs PLC timings, one company/task (n=1); possible familiarity bias; not independently validated. Saved run metadata here is Tesco, not Greggs.", "#F4F4F8", 8, False),
             ("Evidence: 3 Supported / 2 Unverified are persisted disposition labels. Exact quote presence or registry attribution does not prove semantic entailment or factual accuracy.", "#A5A8B5", 8, False),
             ("Evaluation: 4/9 historical, 8/9 current and 36/36 expanded are synthetic deterministic checks; zero model calls and no live AI-accuracy score.", "#A5A8B5", 8, False),
-            ("Costs are token-rate calculations, not invoices. ROI uses assumed volume, net hours saved after review, labor rate, implementation/maintenance, platform costs and FX. Manual comparison and reviewer time are pending.", "#A5A8B5", 8, False),
+            ("€26,600 is potential annual gross labor value at assumed €50/hour and 100 checks/month. Gross value excludes costs; benchmark-based net ROI is shown separately from legacy scenarios.", "#A5A8B5", 8, False),
+            ("Zero items reported in one review is not an accuracy rate; independent quality and evidence coverage are NOT MEASURED. Token-rate costs are estimates, not invoices.", "#A5A8B5", 8, False),
         ],
         background="#111522",
     )
@@ -534,12 +573,12 @@ def _make_datasource(root: ET.Element, row_count: int) -> None:
     hyper_connection.set("dbname", HYPER_REL)
     hyper_connection.set("tablename", "Extract")
     hyper_connection.set("schema", "Extract")
-    hyper_connection.set("update-time", "11/30/2026 12:00:00 PM")
+    hyper_connection.set("update-time", "12/02/2026 12:00:00 PM")
     refresh = hyper_connection.find("./refresh/refresh-event")
     if refresh is not None:
         refresh.set("add-from-file-path", "companyscope_performance_dashboard_data")
         refresh.set("rows-inserted", str(row_count))
-        refresh.set("timestamp-start", "2026-11-30 12:00:00.000")
+        refresh.set("timestamp-start", "2026-12-02 12:00:00.000")
     metadata = hyper_connection.find("./metadata-records")
     if metadata is None:
         metadata = ET.SubElement(hyper_connection, "metadata-records")
@@ -647,13 +686,13 @@ def _verify_package(path: Path, rows: list[dict[str, str]]) -> None:
         for field in FIELD_NAMES:
             if f"[{field}]" not in xml:
                 raise ValueError(f"Workbook XML is missing data field {field}")
-        for text in ("NOT MEASURED", "semantic entailment", "not invoice", "synthetic"):
+        for text in ("NOT MEASURED", "semantic entailment", "not invoice", "synthetic", "n=1", "€26,600"):
             if text.casefold() not in xml.casefold():
                 raise ValueError(f"Dashboard caveat is missing: {text}")
         if b"actual_recorded" not in archive.read(CSV_REL):
             raise ValueError("Packaged source CSV is missing its actual-record label")
-    if len(rows) != 20:
-        raise ValueError(f"Expected 20 chart observations, got {len(rows)}")
+    if len(rows) != 27:
+        raise ValueError(f"Expected 27 chart observations, got {len(rows)}")
 
 
 def main() -> None:

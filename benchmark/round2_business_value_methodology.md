@@ -43,14 +43,18 @@ Use the full allocated time if pages or product results are slow. Record actual 
 - **Human review effort:** stopwatch minutes for source checking, correction and qualification after research. Record correction counts/notes separately where possible.
 - **Limitations:** note missing fields, unavailable pages, incomplete register coverage, prior workspace research, order effects and any divergence from the protocol.
 
-The benchmark is one company and one exercise. It can show what happened in this run; it cannot establish typical time savings, general accuracy, commercial ROI, user acceptance, or performance across law firms. Do not generalize team members' results as customer feedback.
+## Recorded benchmark result (2 December 2026)
+
+The founder reports manual research of **30 minutes**, automated CompanyScope research of **24 seconds**, **3 minutes** of human review, and a **3.4-minute** combined assisted workflow. This yields **26.6 minutes saved** and an **88.67%** reduction for this task, calculated as 26.6 ÷ 30. The founder also reports that their review found no incorrect or missing information. No fact-opportunity denominator, independent adjudication, evidence-coverage score, or separate manual review duration was recorded, so no factual-accuracy percentage is reported.
+
+This is one company/task (`n=1`) and a user-reported measurement. The founder may be more familiar with the product or workflow than a typical user, creating familiarity/order bias. The results are not independently validated. They do not establish universal accuracy, typical time savings, guaranteed savings, customer acceptance, or performance across law firms. Do not present the review observation as proof of factual correctness.
 
 ## Existing evidence to reuse and interpretation boundary
 
-The repository contains an existing deterministic synthetic corporate research evaluation and saved real-run/trace evidence. Reuse those artifacts as contextual evidence, clearly separating them from this paired task. Existing provider usage records include null cost values; do not estimate actual spend from token counts alone. This benchmark adds no result until the manual and authorized CompanyScope steps are completed and the CSV is populated from observation.
+The repository contains a deterministic synthetic corporate research evaluation and saved Tesco real-run/trace evidence. A local search found no retained Greggs research run or timestamps that could independently corroborate this benchmark. The founder reported the completed Greggs results on 2 December 2026; these user-reported timings are recorded in [`round2_greggs_20261202_results.csv`](round2_greggs_20261202_results.csv). Existing provider usage records include null cost values; do not estimate actual spend from token counts alone.
 
 ## How results may be used later
 
-- **Performance dashboard:** show per-method measured duration, accuracy counts/rates, evidence coverage and review effort, with `n=1 company/task` prominently stated. Do not present this as a population estimate.
-- **ROI model:** use measured time and review effort only as a small internal scenario input; label labor rates, workload frequency, adoption and recurring costs as assumptions until substantiated.
-- **Final presentation:** show the protocol, actual sample size, observed values, limitations and any blank/unavailable metrics. Do not convert unmeasured values into implied outcomes.
+- **Performance dashboard:** show the user-reported durations and derived time reduction prominently with `n=1 company/task`; leave unmeasured quality and evidence-coverage measures blank. Do not present this as a population estimate.
+- **ROI model:** use the measured time difference as one scenario input; label €50/hour and 100 checks/month as assumptions and distinguish potential gross labor value from net ROI.
+- **Final presentation:** label the timings as founder-reported, show `n=1`, explain the unvalidated quality observation, and do not convert scenario gross value into guaranteed or net savings.

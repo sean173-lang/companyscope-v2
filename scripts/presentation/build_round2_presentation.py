@@ -120,34 +120,34 @@ SLIDES: list[dict[str, object]] = [
         },
     },
     {
-        "label": "EVIDENCE & EVALUATION",
-        "notes": "6:15–7:15 | Be precise about the evidence. The saved 28 November Tesco research recorded 2,109 input and 693 output tokens, or 2,802 total, and 11.697 seconds for the OpenAI stage in one run. Three findings carried a persisted Supported disposition and two were Unverified; those labels are not human-reviewed semantic accuracy. In the original synthetic deterministic fixture, the frozen baseline matched 4/9 scored expectations and the current engine matched 8/9; the expanded set matched 36/36 deterministic checks across 13 synthetic cases. There were zero model calls in these evaluations. One conservative mismatch remains. These results demonstrate defined checks, not live model quality. Leave the manual benchmark placeholder until measurements are collected.",
+        "label": "USER-REPORTED BENCHMARK · n=1",
+        "notes": "6:15–7:15 | The founder reports a matched Greggs PLC (00502851) task on 2 December 2026: 30 minutes manual research; 24 seconds automated CompanyScope research; 3 minutes human review; and 3.4 minutes combined assisted time. The difference is 26.6 minutes, or 88.67% of the manual time. The founder also reports that their review found no incorrect or missing information. This is one user-reported company/task (n=1), with possible familiarity and order bias. There is no fact-opportunity denominator or independent quality adjudication, so it is not an accuracy score. Local saved research metadata contains Tesco runs, not a Greggs run, and does not independently corroborate the 24-second timing. Separately, deterministic synthetic tests matched 4/9 historical, 8/9 current and 36/36 expanded checks; these are not semantic AI accuracy.",
         "text": {
-            "Companies change. Evidence must keep up.": "What we know—and what we do not.",
-            "5.48m": "11.7s",
-            "Companies on UK register · 31 Mar 2026": "OpenAI stage · one saved run",
-            "787,120": "4/9 → 8/9",
-            "Dissolutions in 2025–26 · +8.31% YoY": "Same original synthetic fixture · deterministic",
-            "Dissolutions +8.31%\nIncorporations +1.67%": "36/36 expanded checks\n13 synthetic cases · zero AI calls",
-            "Refresh company status before relying on old evidence.": "Not semantic accuracy or live model quality.",
-            "Companies House · Table A1\nTableau: 10 years · 7 metrics": "2,802 tokens · one run\n$0.00073 calculated · not billed",
+            "Companies change. Evidence must keep up.": "One matched task. A measurable difference.",
+            "5.48m": "26.6 min",
+            "Companies on UK register · 31 Mar 2026": "user-reported time saved · Greggs PLC",
+            "787,120": "88.67%",
+            "Dissolutions in 2025–26 · +8.31% YoY": "user-reported reduction · n=1",
+            "Dissolutions +8.31%\nIncorporations +1.67%": "30 min manual\n3.4 min assisted total",
+            "Refresh company status before relying on old evidence.": "Founder reported zero issues found; not independently quality-validated.",
+            "Companies House · Table A1\nTableau: 10 years · 7 metrics": "One company/task · possible familiarity bias\nNo universal accuracy claim",
         },
     },
     {
-        "label": "BUSINESS VALUE · SCENARIOS",
-        "notes": "7:15–8:05 | The financial model is deliberately a sensitivity exercise. It assumes €32,500 one-off implementation, €81.25 per hour as a labor proxy, 300 cases per year and 0.75 net hours saved per case in the base scenario, after review and rework. Under those assumptions, the base scenario is approximately −51% at 12 months and +16% at 36 months. Across conservative to optimistic assumptions, modeled ROI ranges from approximately −93% to +46% at 12 months and −82% to +202% at 36 months. None of the savings inputs is measured. The matched stopwatch benchmark must replace the savings assumption before presenting this as a business outcome. The saved AI token estimates are not provider invoices.",
+        "label": "BUSINESS VALUE · ILLUSTRATIVE ROI",
+        "notes": "7:15–8:05 | At the user's request, apply the one reported 26.6-minute saving to an illustrative 100 company checks per month and €50/hour. That produces €26,600 potential annual gross labor value, before any implementation or operating costs. It is not a forecast or guaranteed cash saving. To show the difference between gross value and net ROI, compare that value against the existing base cost assumptions: €37,487.18 at 12 months and €47,461.54 at 36 months. The resulting illustrative net ROI is about −29.0% at 12 months and +68.1% over 36 months, assuming the same benchmark result and volume persist. The €50/hour, 100 monthly checks and cost inputs are assumptions; the one-time result is user-reported and unvalidated. Keep the existing conservative, base and optimistic scenarios as separate assumptions. The calculated OpenAI token estimate remains distinct from an invoice.",
         "text": {
             "Prove it.Then scale.": ("Test value.", "Then decide."),
             "POC CLOSEOUT": "BASE CASE · ASSUMPTIONS",
-            "€3,250": "−51% / +16%",
-            "5 person-days × €650": "12m / 36m modeled ROI",
-            "1–2 weeks": "300 cases/year · assumed",
-            "Planning estimate, not a quote": "Scenario only · no measured savings",
-            "Measure review time.Check evidence quality.": ("Measure net review time.", "Replace assumptions with results."),
-            "Approve the POC. Validate the value. Scale with confidence.": "Benchmark first. Then stop, revise or propose a supervised pilot.",
+            "€3,250": "€26,600",
+            "5 person-days × €650": "potential annual gross labor value",
+            "1–2 weeks": "1,200 checks/year · assumed",
+            "Planning estimate, not a quote": "Illustrative · not guaranteed",
+            "Measure review time.Check evidence quality.": ("€50/hour · assumed", "26.6 min/check · user-reported"),
+            "Approve the POC. Validate the value. Scale with confidence.": "Gross labor value is before modeled costs.",
             "Pilot: €9,750 · 3–4 additional weeksLean rollout: €32,500 · 10–14 weeks total": (
-                "Base: 0.75 net hours/case · €81.25/hour assumed",
-                "12m range −93% to +46% · 36m range −82% to +202%",
+                "Benchmark-based net ROI: −29% at 12m · +68% at 36m",
+                "Existing base cost assumptions · measured result not guaranteed",
             ),
         },
     },
@@ -195,7 +195,7 @@ SLIDES: list[dict[str, object]] = [
     },
     {
         "label": "RECOMMENDATION",
-        "notes": "9:35–10:00 | Recommend completing the matched manual-versus-CompanyScope benchmark before making a value claim. Then, only if the company sponsor, reviewer capacity, privacy/security review and evidence quality are acceptable, propose a small supervised UK pilot with agreed measurements and stop/revise/go gates. Keep Germany as a later discovery market after UK evidence and a separate jurisdictional assessment. Do not claim a pilot is approved or underway. The deck has deliberate placeholders for the actual benchmark, final application screenshots and final visual makeover. Close with the decision question, then leave the remaining time for Q&A.",
+        "notes": "9:35–10:00 | The one reported Greggs comparison is a useful business-value signal, not a basis for a universal claim. Recommend independent review and a larger matched sample before generalizing either time savings or quality. Then, only if a company sponsor, reviewer capacity, privacy/security review and evidence quality are acceptable, propose a small supervised UK pilot with agreed measurements and stop/revise/go gates. Keep Germany as later discovery after UK evidence and separate jurisdictional review. Do not claim a pilot is approved or underway. Final application screenshots and visual finish remain reserved. Close with the decision question, then leave remaining time for Q&A.",
         "text": {
             "Prove it.Then scale.": ("Prove the value.", "Then decide."),
             "POC CLOSEOUT": "NEXT DECISION",
@@ -204,12 +204,12 @@ SLIDES: list[dict[str, object]] = [
             "1–2 weeks": "Germany later",
             "Planning estimate, not a quote": "A proposed gate, not approval",
             "Measure review time.Check evidence quality.": (
-                "Complete the matched benchmark.",
-                "Confirm sponsor and safeguards.",
+                "Repeat with independent reviewers.",
+                "Agree quality measures before pilot.",
             ),
-            "Approve the POC. Validate the value. Scale with confidence.": "Choose: stop, revise, or propose a limited pilot.",
+            "Approve the POC. Validate the value. Scale with confidence.": "Use the n=1 result as a signal; validate before scale.",
             "Pilot: €9,750 · 3–4 additional weeksLean rollout: €32,500 · 10–14 weeks total": (
-                "Insert measured comparison after review",
+                "Broaden the benchmark; validate quality",
                 "Final app screenshots + visual finish reserved",
             ),
         },
@@ -456,16 +456,15 @@ def validate(path: Path) -> None:
         )
         visible = " ".join(all_slide_text)
         for required in (
-            "4/9 → 8/9",
-            "36/36 expanded checks",
-            "−51% / +16%",
+            "26.6 min",
+            "88.67%",
+            "€26,600",
             "SCREENSHOT SLOT",
-            "Insert measured comparison",
             "Final app screenshots + visual finish reserved",
         ):
             if required not in visible:
                 raise ValueError(f"Required content placeholder or result missing: {required}")
-        for required in ("Live MVP demo", "Germany", "Q&A"):
+        for required in ("Live MVP demo", "Germany", "Q&A", "4/9", "8/9", "36/36", "familiarity"):
             if required.casefold() not in all_notes.casefold():
                 raise ValueError(f"Presenter notes are missing {required!r}")
         presentation = ET.fromstring(package.read("ppt/presentation.xml"))

@@ -2,11 +2,11 @@
 
 This combined deliverable consolidates the existing ROI scenarios and risk register. Figures are scenario assumptions; risk ratings are qualitative bootcamp judgments. It is not a forecast, formal audit or legal opinion.
 
-**Status:** scenario model only. The manual-versus-CompanyScope benchmark is pending; no measured time saving, adoption, customer demand, revenue, or actual provider cost is available. Values below are explicit planning assumptions intended to make the workbook editable, not forecasts, customer quotes, or business results.
+**Status:** existing scenarios are preserved. One user-reported, single-company, single-task timing benchmark is now available; it is not independent quality validation or a representative productivity estimate. Adoption, customer demand, revenue and actual provider cost remain unmeasured. Values below are explicit planning assumptions intended to make the workbook editable, not forecasts, customer quotes, or business results.
 
 ## Method
 
-`Net annual labor value = annual research cases × net hours saved per case × €81.25/hour`.
+`Potential annual gross labor value = annual research cases × net hours saved per case × €81.25/hour`. The time saved per case is modeled after human review/rework; this gross labor-value figure is still before implementation and operating costs.
 
 The €81.25/hour is derived from the existing planning assumption of €650 per person-day divided by eight hours. It is an assumed delivery/labor proxy, not a verified lawyer salary or a billable-rate claim. “Net hours saved” means after CompanyScope human-review time and rework; measure it in the matched benchmark before using it as evidence.
 
@@ -16,7 +16,7 @@ The one-off €32,500 implementation estimate comes from the existing 50-day cos
 
 ## Scenario inputs and results
 
-| Scenario | Cases/year (assumption) | Net hours saved/case (assumption) | Maintenance/year (assumption) | Platform/API/month (assumption, USD) | 12-month cost | 12-month labor value | 12-month net ROI | 36-month cost | 36-month labor value | 36-month net ROI |
+| Scenario | Cases/year (assumption) | Net hours saved/case (assumption) | Maintenance/year (assumption) | Platform/API/month (assumption, USD) | 12-month cost | 12-month potential gross labor value | 12-month net ROI | 36-month cost | 36-month potential gross labor value | 36-month net ROI |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Conservative | 120 | 0.25 | €1,300 | $98.64 | €34,865 | €2,438 | −93.0% | €39,596 | €7,313 | −81.5% |
 | Base | 300 | 0.75 | €3,250 | $160.85 | €37,487 | €18,281 | −51.2% | €47,462 | €54,844 | 15.6% |
@@ -28,13 +28,28 @@ All rows include €32,500 one-time implementation. Platform/API is multiplied b
 
 Under the base assumptions, break-even requires approximately **462 net saved hours in year one** (about **1.54 hours per each of 300 cases**) to cover the modeled year-one cost. Across three years and 900 assumed cases, it requires approximately **584 cumulative saved hours**, or **0.65 hours/case**, at the assumed €81.25/hour. This is arithmetic from assumptions, not a measured product threshold. If measured net savings are lower, the model should show the negative outcome rather than adjust the assumptions to force break-even.
 
-## Replace assumptions after the benchmark
+## Measured benchmark-based illustration
+
+The founder reports this single Greggs PLC task (n=1): 30.0 minutes manual research; 24 seconds of automated CompanyScope research; 3.0 minutes human review; and 3.4 minutes total assisted time. The derived saving is 26.6 minutes per task, a reduction of 88.67%. These are **user-reported timings**, not independently instrumented timestamps.
+
+For illustration only, apply that one reported time difference to **100 checks/month** and an assumed **€50/hour** labor value:
+
+- User-reported task time saved: 26.6 minutes = 0.4433 hours/check.
+- Assumed annual volume: 1,200 checks.
+- Potential annual gross labor value: 1,200 × 0.4433 × €50 = **€26,600**. This is gross labor value before implementation, maintenance or platform/API costs.
+- 36-month potential gross labor value, assuming constant volume and saving: **€79,800**.
+
+For an illustrative net ROI only, this benchmark-derived gross value is compared with the existing **Base** scenario cost assumptions (€37,487.18 at 12 months; €47,461.54 at 36 months). That yields approximately **−29.0% at 12 months** and **+68.1% at 36 months** using `net ROI = (gross labor value − all-in modeled cost) ÷ all-in modeled cost`. The 12/36-month net figures remain scenarios: check volume, hourly value, recurring and implementation costs, FX, and repeated performance are not validated. Gross labor value is not revenue, cash savings, guaranteed savings or net ROI.
+
+The user reported that no incorrect or missing information was identified during their review. No fact-opportunity denominator, independent adjudication or evidence-coverage score was recorded, so this is not a factual-accuracy rate. The founder may be more familiar with the workflow than a typical user (familiarity/order bias); this one task does not establish typical performance or universal accuracy. A repository search found no retained Greggs run metadata to corroborate the 24-second duration; the saved run metadata available locally is for Tesco. See [`../benchmark/round2_greggs_20261202_results.csv`](../benchmark/round2_greggs_20261202_results.csv).
+
+## Replace assumptions after further benchmarking
 
 Update annual cases only from an explicitly stated workload scenario; replace the 0.25/0.75/1.25 hours with observed `manual duration − CompanyScope duration − incremental review/rework`; replace €81.25 with an agreed finance-approved labor-cost basis; replace deployment/platform/maintenance estimates with actual quotes or invoices; and reconcile research API charges with provider statements. Keep both the original scenario and revised inputs in the workbook/report for auditability.
 
 ## Interpretation boundary
 
-Only two saved Tesco runs provide token usage. The cost figures for those runs are token-rate calculations, not provider-billed amounts, and no manual comparison is complete. This model does not show customer ROI, CompanyScope revenue, law-firm demand, willingness to pay, or a validated saving.
+Only two saved Tesco runs provide retained token usage; no Greggs run metadata is present to corroborate the founder-reported benchmark timing. Token-rate figures are calculated estimates, not provider-billed amounts. The one manual-versus-assisted comparison is a user-reported n=1 observation and does not establish typical savings, factual accuracy, customer ROI, revenue, demand or willingness to pay.
 
 
 ---

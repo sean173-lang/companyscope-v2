@@ -6,7 +6,7 @@ CompanyScope is a corporate-intelligence research tool for commercial law firms.
 
 A first-pass company review can require a lawyer or researcher to move among company-register pages, filing records, governance information and external sources while confirming that each item belongs to the right legal entity. CompanyScope's value hypothesis is to bring a dated company profile, relevant corporate records and linked evidence into one workspace, making it easier to inspect what was found, where it came from and what remains uncertain.
 
-Time savings, factual accuracy, commercial demand, customer adoption and ROI have **not yet been established**. The prepared manual-versus-CompanyScope benchmark has blank measurement fields pending the research and review steps. Synthetic evaluation scores are not real-world accuracy measures.
+One founder-reported Greggs PLC comparison (n=1, 2 December 2026) recorded 30 minutes manual research, 24 seconds automated CompanyScope research, 3 minutes human review and a 3.4-minute assisted total: 26.6 minutes saved (88.67%) for that task. The user's review found no incorrect or missing information, but this was not independently adjudicated and has no fact-opportunity denominator; it is not an accuracy score. Familiarity bias is possible, and the result does not establish typical savings, guaranteed outcomes, customer adoption or commercial ROI. An illustrative 100 checks/month at €50/hour gives €26,600 potential annual gross labor value before costs; net ROI is modeled separately. See the [benchmark method and limitations](benchmark/round2_business_value_methodology.md).
 
 ## What the current application does
 
@@ -23,7 +23,7 @@ Time savings, factual accuracy, commercial demand, customer adoption and ROI hav
 
 The application supports preliminary research and review preparation. It does not provide legal advice, financial or solvency conclusions, definitive beneficial-ownership analysis, a credit score or an automated decision. Registry coverage can be incomplete; source URLs can be unavailable; web evidence can be stale or refer to another company. Exact quote matching establishes quote presence, not factual truth or semantic entailment. Users must confirm company identity, source relevance, dates, coverage, contradictions and all material conclusions before relying on a report.
 
-The repository includes two successful saved Tesco PLC research records and verified LangSmith trace evidence, earlier failed execution records, and offline synthetic evaluation. It does not include a completed human-reviewed semantic benchmark, a matched manual-versus-AI result, customer interview findings, reconciled API invoices or a law-firm pilot. See [Round 2 package index](docs/round2_package_index.md).
+The repository includes two successful saved Tesco PLC research records and verified LangSmith trace evidence, earlier failed execution records, offline synthetic evaluation, and one founder-reported matched Greggs PLC time comparison. It does not include an independently validated semantic accuracy study, customer interview findings, reconciled API invoices or a law-firm pilot. See [Round 2 package index](docs/round2_package_index.md).
 
 ## POC and MVP evidence
 
@@ -105,7 +105,7 @@ It uses synthetic fixtures and makes no provider calls.
 | `n8n/` | Round 1 POC workflow and run documentation. |
 | `docs/evidence/` | Sanitized, saved run, trace and diagnostic metadata; no credentials or raw web excerpts. |
 | `langsmith/` | Trace index, synthetic evaluation cases and usage/cost notes. |
-| `benchmark/` | Matched manual and CompanyScope checklists, stopwatch method and blank results CSV. |
+| `benchmark/` | Matched research checklists, method, user-reported Greggs results and reusable task-level template. |
 | `dashboard/` | Preserved aggregate Round 1 workbook plus packaged Round 2 CompanyScope performance dashboard, datasets and metric documentation. |
 | `mvp/` | Use case, POC/MVP, and staged pilot strategy. |
 | `compliance/` | Preliminary risk, EU AI Act and GDPR/DPIA-screening documents. |
@@ -118,4 +118,4 @@ The Round 1 Tableau workbook focuses on general UK register statistics. The sepa
 
 ## Round 2 package
 
-Start at [`docs/round2_package_index.md`](docs/round2_package_index.md) for the clarified submission map. The combined [`ROI and risk assessment`](cost_estimation/roi_risk_assessment.md), [`EU AI Act assessment`](compliance/eu_ai_act_compliance.md), [`GDPR documentation`](compliance/gdpr_documentation.md) and [`strategic plan`](mvp/strategic_plan.md) use the existing analysis. The requirement-by-requirement status and remaining manual actions are in [`docs/round2_submission_readiness.md`](docs/round2_submission_readiness.md). Assessments are preliminary, not legal opinions or certification. The manual comparison and required MVP recording remain manual tasks; neither is fabricated.
+Start at [`docs/round2_package_index.md`](docs/round2_package_index.md) for the clarified submission map. The combined [`ROI and risk assessment`](cost_estimation/roi_risk_assessment.md), [`EU AI Act assessment`](compliance/eu_ai_act_compliance.md), [`GDPR documentation`](compliance/gdpr_documentation.md) and [`strategic plan`](mvp/strategic_plan.md) use the existing analysis. The requirement-by-requirement status and remaining manual actions are in [`docs/round2_submission_readiness.md`](docs/round2_submission_readiness.md). Assessments are preliminary, not legal opinions or certification. The MVP recording and manual Tableau rendering check remain manual tasks; neither is fabricated.

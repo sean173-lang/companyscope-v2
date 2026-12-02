@@ -4,7 +4,7 @@ The editable presentation is [`CompanyScope_Round2_Executive_Presentation.pptx`]
 
 The PowerPoint uses native editable text and layout elements, so later measurements or accepted screenshots can be inserted directly in PowerPoint; rebuilding with the script is optional.
 
-The deck intentionally leaves visible placeholders for manual benchmark results, final application screenshots and the final visual pass. See [`round2_demo_sequence.md`](round2_demo_sequence.md) and [`../docs/round2_submission_readiness.md`](../docs/round2_submission_readiness.md) for the remaining human checks.
+The deck keeps placeholders for final application screenshots and the final visual pass. The measured benchmark is now included; see [`round2_demo_sequence.md`](round2_demo_sequence.md) and [`../docs/round2_submission_readiness.md`](../docs/round2_submission_readiness.md) for remaining human checks.
 
 ## Slide 1 — Decision and problem
 
@@ -22,19 +22,19 @@ Label the output as preliminary decision support, not legal advice or automated 
 
 Contrast the Round 1 n8n POC (one-time capability to FastAPI, no JWT/provider credentials in n8n) with the direct React/FastAPI MVP. Use the repository's genuine workflow and sanitized evidence, not a fabricated UI screenshot.
 
-## Slide 4 — Evidence and current evaluation
+## Slide 4 — User-reported benchmark
 
-Present: two saved Tesco reports persisted successfully; latest saved run had 5 findings, 6 sources, 3 finding-source links, 2,109 input/693 output tokens and 11,697 ms model latency. Its LangSmith trace was later verified after immediate read-back failed. Keep this clearly labelled as a single-company operational sample.
+Present the founder-reported Greggs PLC result (n=1): 30 minutes manual, 24 seconds automated research, 3 minutes review, 3.4 minutes combined workflow, 26.6 minutes saved and 88.67% reduction. State that possible founder familiarity bias exists, the review found no issues but had no fact denominator, and no independent quality validation was done. Local saved run metadata is Tesco, not Greggs; it does not corroborate the 24-second timing.
 
-Separate evaluation panels: frozen synthetic baseline 4/9; current rerun on the same fixture 8/9 (one conservative correct-identity mismatch); expanded suite 36/36 deterministic checks over 13 synthetic cases. State beside the numbers: no model calls, no semantic entailment score, no live accuracy measurement.
+Retain separate synthetic evaluation evidence in presenter notes or the supporting dashboard: frozen baseline 4/9; current rerun on the same fixture 8/9; expanded suite 36/36 deterministic checks over 13 synthetic cases. No model calls, semantic entailment score or live model-quality evaluation.
 
 ## Slide 5 — What remains unproven
 
-Show the empty manual-versus-AI benchmark as **pending**. It will measure matched task duration, fact correctness, valid official evidence links, human review time and corrections. Mention sample size `n=1 company/task` if completed once; do not generalize to customer productivity or law-firm demand.
+Show that factual accuracy, evidence coverage and independent reviewer adjudication remain **unmeasured**. Do not equate the user's report of no issues found with validated accuracy or generalize one timed task to customer productivity or law-firm demand.
 
 ## Slide 6 — Economics and risk
 
-Show conservative/base/optimistic 12- and 36-month scenario outputs from [`cost_estimation/round2_roi_scenarios.md`](../cost_estimation/round2_roi_scenarios.md). Mark volume, savings, labor rate, recurring cost and FX as assumptions; show the base break-even assumption and avoid implying a measured ROI.
+Show €26,600 potential annual gross labor value using the user-reported time difference plus assumed €50/hour and 100 checks/month. Clearly separate it from benchmark-based illustrative net ROI (−29.0% at 12 months; +68.1% at 36 months against existing base cost assumptions) and retain conservative/base/optimistic scenarios. Do not imply guaranteed or validated ROI.
 
 Summarize top risks: entity mismatch, unsupported/stale claims, incomplete registry coverage, confidentiality, workspace isolation and legal over-reliance. Note the risk scores are qualitative screening ratings.
 
@@ -42,7 +42,7 @@ Summarize top risks: entity mismatch, unsupported/stale claims, incomplete regis
 
 Recommend a small, supervised UK pilot only after POC review, an agreed reference pack/reviewer rubric, privacy/vendor review, isolated workspace tests and explicit sponsor approval. Agree measurement criteria before the pilot. Germany remains future discovery, subject to German source, data-flow and EU regulatory assessment.
 
-**Decision requested:** whether to authorize completing the matched benchmark and whether to explore a supervised pilot. No later phase or spend is automatically authorized by this proposal.
+**Decision requested:** whether to explore a supervised pilot with independent quality review and pre-agreed measurements. No later phase or spend is automatically authorized by this proposal.
 
 ## Speaker notes / caveats
 

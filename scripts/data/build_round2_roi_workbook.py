@@ -37,6 +37,7 @@ class Scenario:
     annual_maintenance: float
     monthly_platform_usd: float
     usd_eur: float
+    data_classification: str
 
 
 def _read_scenarios() -> list[Scenario]:
@@ -58,6 +59,7 @@ def _read_scenarios() -> list[Scenario]:
             "annual_maintenance_eur_assumption",
             "monthly_platform_api_usd_assumption",
             "usd_to_eur_rate_assumption",
+            "data_classification",
         )
         for field in input_fields:
             if short[field] != long[field]:
@@ -72,6 +74,7 @@ def _read_scenarios() -> list[Scenario]:
                 annual_maintenance=float(short[input_fields[4]]),
                 monthly_platform_usd=float(short[input_fields[5]]),
                 usd_eur=float(short[input_fields[6]]),
+                data_classification=short[input_fields[7]],
             )
         )
     return scenarios
@@ -246,8 +249,8 @@ def _styles_xml() -> bytes:
 def _build_summary(scenarios: list[Scenario]) -> bytes:
     rows: list[list[ET.Element]] = []
     rows.append([_inline_cell("A1", "CompanyScope | ROI scenarios", 1)])
-    rows.append([_inline_cell("A2", "Editable planning model · assumption-based · not a measured business result", 11)])
-    rows.append([_inline_cell("A4", "Scenario", 2), _inline_cell("B4", "Horizon", 2), _inline_cell("C4", "All-in cost", 2), _inline_cell("D4", "Labor value", 2), _inline_cell("E4", "Net ROI", 2), _inline_cell("F4", "Break-even hours", 2), _inline_cell("G4", "Evidence class", 2)])
+    rows.append([_inline_cell("A2", "One user-reported benchmark (n=1) · financial scenario inputs remain assumptions", 11)])
+    rows.append([_inline_cell("A4", "Scenario", 2), _inline_cell("B4", "Horizon", 2), _inline_cell("C4", "All-in cost", 2), _inline_cell("D4", "Potential gross labor value", 2), _inline_cell("E4", "Net ROI", 2), _inline_cell("F4", "Break-even hours", 2), _inline_cell("G4", "Evidence class", 2)])
     row_no = 5
     calc_row = 5
     for scenario in scenarios:
@@ -259,23 +262,23 @@ def _build_summary(scenarios: list[Scenario]) -> bytes:
                 _formula_cell(f"D{row_no}", f"Calculations!K{calc_row}", _benefit(scenario, horizon), 4),
                 _formula_cell(f"E{row_no}", f"Calculations!L{calc_row}", _roi(scenario, horizon), 5),
                 _formula_cell(f"F{row_no}", f"Calculations!M{calc_row}", _break_even(scenario, horizon), 6),
-                _inline_cell(f"G{row_no}", "Scenario assumption", 10),
+                _inline_cell(f"G{row_no}", "Measurement + assumptions" if scenario.data_classification == "user_reported_measurement_plus_assumptions" else "Scenario assumption", 10),
             ])
             row_no += 1
             calc_row += 1
     rows.extend([
         [_inline_cell("A13", "Interpretation", 3)],
-        [_inline_cell("A14", "The 0.25 / 0.75 / 1.25 net hours saved per case are assumptions, not measured savings. Replace only after the matched manual-vs-CompanyScope benchmark includes human review and rework.", 11)],
-        [_inline_cell("A15", "Actual manual duration, CompanyScope duration, reviewer effort, factual accuracy, evidence coverage, and provider invoices are not recorded in this workbook.", 11)],
-        [_inline_cell("A16", "Cost and ROI calculations are transparent scenarios. They are not a forecast, quote, actual invoice, customer outcome, or legal conclusion.", 11)],
+        [_inline_cell("A14", "Founder-reported Greggs PLC benchmark (n=1): 30.0 manual min, 24 sec automated, 3.0 min review, 3.4 min combined; 26.6 min saved (88.67%).", 11)],
+        [_inline_cell("A15", "The annual €26,600 gross labor-value illustration assumes €50/hour and 100 checks/month. Neither volume nor labor rate is measured; costs are excluded from gross value.", 11)],
+        [_inline_cell("A16", "Net ROI deducts the retained base scenario's modeled implementation, maintenance and platform/API costs. One user review found no errors, but no independent quality validation or accuracy rate is available.", 11)],
     ])
     return _sheet_xml(rows, widths=[(1, 1, 25), (2, 2, 13), (3, 6, 18), (7, 7, 25)], freeze=("0", "4", "A5", "bottomLeft"), merges=["A1:G1", "A2:G2", "A13:G13", "A14:G14", "A15:G15", "A16:G16"])
 
 
 def _build_inputs(scenarios: list[Scenario]) -> bytes:
     rows: list[list[ET.Element]] = [
-        [_inline_cell("A1", "Editable assumptions and unmeasured observations", 1)],
-        [_inline_cell("A2", "Gold/purple input cells are editable scenario assumptions. Blank observed-result cells are intentionally unfilled.", 11)],
+        [_inline_cell("A1", "Editable assumptions and benchmark observations", 1)],
+        [_inline_cell("A2", "Scenario assumptions are editable. User-reported measurements are labeled; unmeasured quality and invoice fields stay blank.", 11)],
         [_inline_cell("A4", "Scenario assumptions · EUR unless otherwise noted", 3)],
         [
             _inline_cell("A5", "Scenario", 2), _inline_cell("B5", "Annual cases", 2),
@@ -286,11 +289,11 @@ def _build_inputs(scenarios: list[Scenario]) -> bytes:
         ],
     ]
     inputs = [
-        (x.name, x.annual_cases, x.hours_saved, x.hourly_rate, x.implementation, x.annual_maintenance, x.monthly_platform_usd, x.usd_eur)
+        (x.name, x.annual_cases, x.hours_saved, x.hourly_rate, x.implementation, x.annual_maintenance, x.monthly_platform_usd, x.usd_eur, x.data_classification)
         for x in scenarios
     ]
     for row_num, item in enumerate(inputs, start=6):
-        name, cases, hours, rate, setup, maintenance, platform, fx = item
+        name, cases, hours, rate, setup, maintenance, platform, fx, classification = item
         rows.append([
             _inline_cell(f"A{row_num}", str(name), 8),
             _number_cell(f"B{row_num}", cases, 13),
@@ -300,37 +303,42 @@ def _build_inputs(scenarios: list[Scenario]) -> bytes:
             _number_cell(f"F{row_num}", maintenance, 13),
             _number_cell(f"G{row_num}", platform, 15),
             _number_cell(f"H{row_num}", fx, 14),
-            _inline_cell(f"I{row_num}", "Assumption", 10),
+            _inline_cell(f"I{row_num}", "Measurement + assumptions" if classification == "user_reported_measurement_plus_assumptions" else "Assumption", 10),
         ])
     rows.extend([
-        [_inline_cell("A11", "Observed measures · leave blank until a real benchmark or invoice is recorded", 3)],
+        [_inline_cell("A11", "Reported benchmark observations · quality and invoice measures remain unfilled", 3)],
         [_inline_cell("A12", "Measure", 2), _inline_cell("B12", "Observed value", 2), _inline_cell("C12", "Unit", 2), _inline_cell("D12", "Status", 2), _inline_cell("E12", "Evidence required", 2)],
     ])
     observed = [
-        ("Manual research duration", "minutes", "Completed stopwatch benchmark"),
-        ("CompanyScope total research duration", "minutes", "Timestamped end-to-end run start/end"),
-        ("Incremental human review effort", "minutes", "Separate reviewer stopwatch"),
-        ("Human-reviewed factual accuracy", "%", "Adjudicated common fact set"),
-        ("Relevant official evidence coverage", "%", "Verified destination and claim support"),
-        ("Provider invoiced model cost", "currency", "Actual provider billing record"),
+        ("Manual research duration", 30.0, "minutes", "USER-REPORTED · n=1", "Founder report; 2026-12-02"),
+        ("CompanyScope automated research", 0.4, "minutes (24 sec)", "USER-REPORTED · n=1", "Founder report; no saved Greggs timestamps"),
+        ("CompanyScope human review", 3.0, "minutes", "USER-REPORTED · n=1", "Founder report; review not independently validated"),
+        ("Combined assisted workflow", 3.4, "minutes", "USER-REPORTED · n=1", "Automated research plus human review"),
+        ("Time saved", 26.6, "minutes", "DERIVED · n=1", "30.0 manual minus 3.4 assisted"),
+        ("Time reduction", 26.6 / 30, "percent", "DERIVED · n=1", "No population or accuracy inference"),
+        ("Incorrect or missing items found in review", 0, "items reported", "USER-REPORTED · not verified", "No fact-opportunity denominator recorded"),
+        ("Human-reviewed factual accuracy", None, "%", "NOT MEASURED", "No denominator or independent adjudication"),
+        ("Relevant official evidence coverage", None, "%", "NOT MEASURED", "No independent link/content audit"),
+        ("Provider invoiced model cost", None, "currency", "NOT MEASURED", "Actual provider billing record"),
     ]
-    for row_num, (measure, unit, evidence) in enumerate(observed, start=13):
+    for row_num, (measure, value, unit, status, evidence) in enumerate(observed, start=13):
+        value_cell = _inline_cell(f"B{row_num}", "", 13) if value is None else _number_cell(f"B{row_num}", value, 5 if measure == "Time reduction" else 14)
         rows.append([
             _inline_cell(f"A{row_num}", measure, 8),
-            _inline_cell(f"B{row_num}", "", 13),
+            value_cell,
             _inline_cell(f"C{row_num}", unit, 8),
-            _inline_cell(f"D{row_num}", "NOT MEASURED", 10),
+            _inline_cell(f"D{row_num}", status, 10),
             _inline_cell(f"E{row_num}", evidence, 8),
         ])
     rows.extend([
-        [_inline_cell("A21", "Model logic", 3)],
-        [_inline_cell("A22", "Net ROI = (assumed labor value − all-in modeled cost) ÷ all-in modeled cost.", 8)],
-        [_inline_cell("A23", "All-in cost = one-off implementation + horizon-scaled maintenance + monthly platform/API assumption converted to EUR.", 8)],
-        [_inline_cell("A24", "Labor value = annual case volume × net hours saved per case after review/rework × assumed labor proxy × horizon in years.", 8)],
-        [_inline_cell("A25", "Break-even hours = all-in modeled cost ÷ assumed labor value per hour. Break-even per case scales with case volume and horizon.", 8)],
-        [_inline_cell("A26", "Edit the assumptions only when the scenario is intentionally revised. Keep actual observations separate from planning inputs.", 8)],
+        [_inline_cell("A25", "Model logic", 3)],
+        [_inline_cell("A26", "Potential gross labor value = annual check volume × user-reported minutes saved per check ÷ 60 × assumed hourly rate.", 8)],
+        [_inline_cell("A27", "Net ROI = (potential gross labor value − all-in modeled cost) ÷ all-in modeled cost.", 8)],
+        [_inline_cell("A28", "All-in cost = one-off implementation + horizon-scaled maintenance + monthly platform/API assumption converted to EUR.", 8)],
+        [_inline_cell("A29", "The €50/hour rate and 100 checks/month are illustrative assumptions. The measured time result is one founder-reported company/task and is not independently validated.", 8)],
+        [_inline_cell("A30", "Keep gross labor value separate from net ROI; do not treat either as guaranteed savings or actual customer ROI.", 8)],
     ])
-    return _sheet_xml(rows, widths=[(1, 1, 33), (2, 2, 23), (3, 3, 25), (4, 4, 24), (5, 5, 27), (6, 6, 23), (7, 7, 23), (8, 8, 18), (9, 9, 35)], freeze=("0", "5", "A6", "bottomLeft"), merges=["A1:I1", "A2:I2", "A4:I4", "A11:I11", "A21:I21", "A22:I22", "A23:I23", "A24:I24", "A25:I25", "A26:I26"])
+    return _sheet_xml(rows, widths=[(1, 1, 38), (2, 2, 23), (3, 3, 25), (4, 4, 24), (5, 5, 38), (6, 6, 23), (7, 7, 23), (8, 8, 18), (9, 9, 35)], freeze=("0", "5", "A6", "bottomLeft"), merges=["A1:I1", "A2:I2", "A4:I4", "A11:I11", "A25:I25", "A26:I26", "A27:I27", "A28:I28", "A29:I29", "A30:I30"])
 
 
 def _cost(s: Scenario, months: int) -> float:
@@ -350,7 +358,7 @@ def _break_even(s: Scenario, months: int) -> float:
 
 
 def _calculations(scenarios: list[Scenario]) -> bytes:
-    headers = ["Scenario", "Horizon months", "Annual cases", "Net saved hours / case", "Labor value €/hour", "Implementation €", "Maintenance €/year", "Platform/API $/month", "USD→EUR", "All-in cost €", "Labor value €", "Net ROI", "Break-even total hours", "Break-even hours / case", "Classification"]
+    headers = ["Scenario", "Horizon months", "Annual cases", "Net saved hours / case", "Labor value €/hour", "Implementation €", "Maintenance €/year", "Platform/API $/month", "USD→EUR", "All-in cost €", "Potential gross labor value €", "Net ROI", "Break-even total hours", "Break-even hours / case", "Classification"]
     rows: list[list[ET.Element]] = [[_inline_cell("A1", "ROI calculations · formulas linked to editable Inputs", 1)], [_inline_cell("A2", "Formula cells recalculate when Inputs are changed. Base figures are scenario assumptions only.", 11)], [_inline_cell("A4", "Scenario", 2)] + [_inline_cell(f"{_col(i)}4", label, 2) for i, label in enumerate(headers[1:], start=2)]]
     input_row_by_name = {scenario.name: index for index, scenario in enumerate(scenarios, start=6)}
     row_num = 5
@@ -372,16 +380,18 @@ def _calculations(scenarios: list[Scenario]) -> bytes:
                 _formula_cell(f"L{row_num}", f"IF(J{row_num}=0,0,(K{row_num}-J{row_num})/J{row_num})", _roi(scenario, months), 5),
                 _formula_cell(f"M{row_num}", f"J{row_num}/E{row_num}", _break_even(scenario, months), 6),
                 _formula_cell(f"N{row_num}", f"M{row_num}/(C{row_num}*B{row_num}/12)", _break_even(scenario, months) / (scenario.annual_cases * months / 12), 6),
-                _inline_cell(f"O{row_num}", "Scenario assumption", 10),
+                _inline_cell(f"O{row_num}", scenario.data_classification.replace("_", " "), 10),
             ])
             row_num += 1
-    return _sheet_xml(rows, widths=[(1, 1, 18), (2, 2, 16), (3, 3, 16), (4, 4, 24), (5, 9, 20), (10, 11, 18), (12, 14, 22), (15, 15, 25)], freeze=("0", "4", "A5", "bottomLeft"), filter_ref="A4:O10", merges=["A1:O1", "A2:O2"])
+    last_row = row_num - 1
+    return _sheet_xml(rows, widths=[(1, 1, 28), (2, 2, 16), (3, 3, 16), (4, 4, 24), (5, 9, 20), (10, 11, 18), (12, 14, 22), (15, 15, 38)], freeze=("0", "4", "A5", "bottomLeft"), filter_ref=f"A4:O{last_row}", merges=["A1:O1", "A2:O2"])
 
 
 def build() -> None:
     scenarios = _read_scenarios()
-    if [s.name for s in scenarios] != ["Conservative", "Base", "Optimistic"]:
-        raise ValueError("Unexpected scenario order/content in source CSV")
+    expected_names = ["Conservative", "Base", "Optimistic", "Benchmark-based illustration"]
+    if [s.name for s in scenarios] != expected_names:
+        raise ValueError(f"Unexpected scenario order/content in source CSV: {[s.name for s in scenarios]}")
     worksheets = [_build_summary(scenarios), _build_inputs(scenarios), _calculations(scenarios)]
     workbook = ET.Element(_q(MAIN, "workbook"))
     ET.SubElement(workbook, _q(MAIN, "workbookPr"), {"defaultThemeVersion": "124226"})
@@ -411,10 +421,10 @@ def build() -> None:
     ET.SubElement(root_rels, _q(PKG_REL, "Relationship"), {"Id": "rId2", "Type": "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties", "Target": "docProps/core.xml"})
     ET.SubElement(root_rels, _q(PKG_REL, "Relationship"), {"Id": "rId3", "Type": "http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties", "Target": "docProps/app.xml"})
     core = ET.Element(_q(CORE, "coreProperties"))
-    ET.SubElement(core, _q(DC, "title")).text = "CompanyScope 12- and 36-month ROI scenarios"
-    ET.SubElement(core, _q(DC, "subject")).text = "Editable scenario model; assumptions are not measured outcomes"
+    ET.SubElement(core, _q(DC, "title")).text = "CompanyScope ROI scenarios and Greggs benchmark illustration"
+    ET.SubElement(core, _q(DC, "subject")).text = "Editable gross labor-value and net ROI model; one user-reported benchmark plus explicit assumptions"
     ET.SubElement(core, _q(DC, "creator")).text = "CompanyScope capstone"
-    ET.SubElement(core, _q(DCTERMS, "created"), {"{http://www.w3.org/2001/XMLSchema-instance}type": "dcterms:W3CDTF"}).text = "2026-11-30T00:00:00Z"
+    ET.SubElement(core, _q(DCTERMS, "created"), {"{http://www.w3.org/2001/XMLSchema-instance}type": "dcterms:W3CDTF"}).text = "2026-12-02T00:00:00Z"
     app = ET.Element(_q(APP, "Properties"))
     ET.SubElement(app, _q(APP, "Application")).text = "CompanyScope ROI model builder"
     ET.SubElement(app, _q(APP, "HeadingPairs"))
@@ -430,7 +440,7 @@ def build() -> None:
         package.writestr("docProps/core.xml", ET.tostring(core, encoding="UTF-8", xml_declaration=True))
         package.writestr("docProps/app.xml", ET.tostring(app, encoding="UTF-8", xml_declaration=True))
     validate(OUTPUT, scenarios)
-    print(f"Built {OUTPUT}; formulas checked against all six source CSV scenarios.")
+    print(f"Built {OUTPUT}; formulas checked against all {len(scenarios) * 2} horizon rows across four scenarios.")
 
 
 def validate(path: Path, scenarios: list[Scenario]) -> None:
@@ -443,14 +453,22 @@ def validate(path: Path, scenarios: list[Scenario]) -> None:
             raise ValueError(f"Unexpected worksheet set: {names}")
         calc = ET.fromstring(package.read("xl/worksheets/sheet3.xml"))
         formulas = {cell.get("r"): cell.find(f"{{{MAIN}}}f").text for cell in calc.findall(f".//{{{MAIN}}}c") if cell.find(f"{{{MAIN}}}f") is not None}
-        if len(formulas) != 72:
+        if len(formulas) != len(scenarios) * 2 * 12:
             raise ValueError(f"Expected formula cells, found {len(formulas)}")
         summary = ET.fromstring(package.read("xl/worksheets/sheet1.xml"))
         all_text = " ".join((x.text or "") for x in summary.findall(f".//{{{MAIN}}}t"))
         inputs = ET.fromstring(package.read("xl/worksheets/sheet2.xml"))
         input_text = " ".join((x.text or "") for x in inputs.findall(f".//{{{MAIN}}}t"))
-        if "not a measured business result" not in all_text or "NOT MEASURED" not in input_text:
+        if "user-reported benchmark" not in all_text or "USER-REPORTED" not in input_text or "NOT MEASURED" not in input_text:
             raise ValueError("Assumption/measurement disclosures missing")
+        input_values = {
+            cell.get("r"): float(cell.find(f"{{{MAIN}}}v").text)
+            for cell in inputs.findall(f".//{{{MAIN}}}c")
+            if cell.find(f"{{{MAIN}}}v") is not None
+        }
+        for reference, expected in (("B13", 30), ("B14", 0.4), ("B15", 3), ("B16", 3.4), ("B17", 26.6), ("B18", 26.6 / 30), ("B19", 0)):
+            if not math.isclose(input_values.get(reference, math.nan), expected, rel_tol=1e-10, abs_tol=1e-10):
+                raise ValueError(f"User-reported benchmark input {reference} does not match expected value")
         for row, scenario in enumerate(scenarios, start=5):
             for horizon in (12, 36):
                 cost = _cost(scenario, horizon)
@@ -462,7 +480,14 @@ def validate(path: Path, scenarios: list[Scenario]) -> None:
                     raise ValueError("Labor formula mismatch")
                 if not math.isclose(roi, (benefit - cost) / cost):
                     raise ValueError("ROI formula mismatch")
-        print(f"Verified {len(formulas)} formula cells, 3 scenarios × 2 horizons, 6 unmeasured observation rows.")
+        benchmark_scenario = next(item for item in scenarios if item.name == "Benchmark-based illustration")
+        if not math.isclose(_benefit(benchmark_scenario, 12), 26600, abs_tol=0.01):
+            raise ValueError("Benchmark-based gross labor value must calculate to €26,600")
+        if not math.isclose(_roi(benchmark_scenario, 12), -0.2904240864, abs_tol=1e-8):
+            raise ValueError("12-month illustrative benchmark net ROI changed unexpectedly")
+        if not math.isclose(_roi(benchmark_scenario, 36), 0.6813613716, abs_tol=1e-8):
+            raise ValueError("36-month illustrative benchmark net ROI changed unexpectedly")
+        print(f"Verified {len(formulas)} formula cells, {len(scenarios)} scenarios × 2 horizons, user-reported benchmark inputs and unmeasured quality fields.")
 
 
 if __name__ == "__main__":

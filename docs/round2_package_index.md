@@ -8,14 +8,14 @@ This index reflects the instructor's clarification after the Round 1 **KEEP** de
 | Original n8n POC | [`n8n/workflow.json`](../n8n/workflow.json), [`n8n/workflow_documentation.md`](../n8n/workflow_documentation.md) |
 | POC documentation | [`mvp/poc_documentation.md`](../mvp/poc_documentation.md) |
 | Working MVP documentation and setup | [`mvp/mvp_documentation.md`](../mvp/mvp_documentation.md) |
-| ROI and risk | [`cost_estimation/roi_risk_assessment.md`](../cost_estimation/roi_risk_assessment.md), plus editable [`ROI workbook`](../cost_estimation/companyscope_round2_roi_model.xlsx) |
+| Benchmark, ROI and risk | [`Greggs benchmark method/results`](../benchmark/round2_business_value_methodology.md), [`consolidated ROI/risk`](../cost_estimation/roi_risk_assessment.md), and editable [`ROI workbook`](../cost_estimation/companyscope_round2_roi_model.xlsx) |
 | EU AI Act | [`compliance/eu_ai_act_compliance.md`](../compliance/eu_ai_act_compliance.md) |
 | GDPR | [`compliance/gdpr_documentation.md`](../compliance/gdpr_documentation.md) |
 | Strategy | [`mvp/strategic_plan.md`](../mvp/strategic_plan.md) |
 | Presentation and live sequence | [`CompanyScope Round 2 PPTX`](../presentation/CompanyScope_Round2_Executive_Presentation.pptx), [`three-minute demo sequence`](../presentation/round2_demo_sequence.md) |
 | Required MVP demo recording | **Manual task pending**; follow [`recording script`](../presentation/mvp_demo_recording_script.md) |
 | LangSmith evidence | [`langsmith/`](../langsmith/README.md): genuine retained trace metadata and calculated, not billed, token-cost estimates |
-| Performance dashboard | [`dashboard/README.md`](../dashboard/README.md): Tableau-ready saved-run, deterministic evaluation and assumption datasets; manual-vs-AI benchmark remains blank |
+| Performance dashboard | [`dashboard/README.md`](../dashboard/README.md): updated Tableau workbook, seven-view dataset, user-reported Greggs benchmark and separate deterministic/ROI evidence |
 | Readiness | [`docs/round2_submission_readiness.md`](round2_submission_readiness.md) |
 | Round 1 materials | Original Round 1 deck/PDF, Tableau workbook, n8n workflow and decision materials remain in place. |
 
@@ -25,4 +25,4 @@ The original n8n POC sends a one-use opaque authorization capability to a FastAP
 
 ## Measurement boundary
 
-Saved live research examples and retained traces are genuine but limited. Synthetic deterministic evaluation is not human-labelled semantic accuracy. ROI/time-savings inputs remain assumptions; there is no completed manual-versus-MVP measurement. The actual MVP recording and live walkthrough are the remaining manual tasks.
+The founder-reported Greggs result is one company/task (n=1), is not independently validated and may be affected by familiarity bias. It does not establish typical time savings or accuracy. The €50/hour and 100 checks/month ROI inputs are assumptions; gross labor value is distinct from cost-adjusted net ROI. Synthetic deterministic evaluation is not semantic accuracy. The actual MVP recording, live walkthrough and Tableau visual check remain manual tasks.

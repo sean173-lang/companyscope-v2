@@ -1,26 +1,27 @@
 # Round 2 dashboard validation
 
-## Automated checks completed
+## Automated checks completed (2 December 2026)
 
-- Built `companyscope_round2_performance.twbx` using only retained repository snapshots, sanitized CSVs and the existing local Tableau Hyper API package.
-- Verified the `.twbx` ZIP archive is readable and contains exactly one workbook, one embedded Hyper extract and one copy of the normalized dashboard CSV.
-- Parsed the Tableau workbook XML and verified six worksheet definitions, one executive dashboard, six corresponding chart zones and the required data-field references.
-- Verified that dashboard caveats are present, including `NOT MEASURED`, synthetic evaluation labeling, semantic-entailment limitations and the distinction between calculated estimates and invoice spend.
-- The builder verified 20 normalized observations in the Hyper extract against the source chart rows and checked the package's actual/synthetic/assumption classifications.
-- Confirmed that the original Round 1 workbook and its source template match their committed `HEAD` SHA-256 hashes. No Round 1 dashboard file was modified.
-- No provider, database or Tableau rendering requests were made.
+- Rebuilt `companyscope_round2_performance.twbx` from retained local data and the founder-reported benchmark CSV; no provider, database or Tableau service requests were made.
+- Verified the `.twbx` archive contains one workbook, one embedded Hyper extract and one normalized chart CSV.
+- Parsed the Tableau workbook and verified seven worksheet definitions and seven corresponding dashboard chart zones.
+- Verified all 27 normalized observations against the Hyper extract across seven views, including five Greggs timing observations and eight 12/36-month ROI records.
+- Verified benchmark points carry user-reported or derived-from-user-reported classifications; the benchmark data contains no factual accuracy percentage.
+- Verified workbook caveats disclose `n=1`, no independent quality validation, synthetic deterministic checks, gross labor value versus net ROI, and cost estimates versus invoices.
+- Verified the preserved ROI scenarios plus the benchmark-based illustration: annual potential gross labor value €26,600; 12-month modeled cost €37,487.18 and net ROI −29.04%; 36-month modeled cost €47,461.54 and net ROI +68.14%.
+- The saved-research source contains Tesco records only; no Greggs run metadata was available to corroborate the reported 24-second duration.
 
-Round 2 package SHA-256: `c64a656e89288aeb875747d22e4dfdfd00167d5f5f98641054101bddef2c5475`.
+Current packaged workbook SHA-256: `c68504e6d60cd427af86fbe03db651cd134a7cd5bccdedb50afe7a107ebc0597`.
 
-## Manual Tableau check still required
+## Manual Tableau rendering check
 
-Tableau Desktop/Public was not opened during this build. XML and Hyper validation do not prove that Tableau renders the layout or charts correctly. Before submission, open `companyscope_round2_performance.twbx` in Tableau and check:
+Tableau Desktop/Public was not opened. XML and Hyper checks do not prove the workbook renders correctly. Open the updated workbook and verify:
 
-1. The dashboard opens without a workbook or extract warning.
-2. All six charts render with readable labels, values and series.
-3. The layout fits the dashboard canvas and the dark Obsidian colors maintain contrast.
-4. The notes clearly distinguish saved measurements, deterministic synthetic evaluations, calculated model estimates and ROI assumptions.
-5. No chart implies measured semantic accuracy, typical latency, realized savings or actual billed model cost.
-6. The `NOT MEASURED` disclosure for manual comparison and reviewer effort remains legible.
+1. The dashboard opens without workbook or extract warnings.
+2. The benchmark chart shows manual research, automated research, review, combined workflow and time saved in minutes.
+3. KPI text and chart tooltips clearly identify founder-reported measurements, `n=1`, and the assumptions behind €26,600 gross value.
+4. The ROI chart distinguishes the benchmark-based illustration from the retained Conservative/Base/Optimistic scenarios.
+5. Captions do not imply that a user-reported zero-issue review is an accuracy score or that gross value is net ROI.
+6. Synthetic deterministic evaluation, saved Tesco provider observations and benchmark results remain clearly separate.
 
-Record the date, Tableau version, pass/fail result and any correction here after the manual check. Until then, rendering status is **not manually verified**.
+Rendering status remains **not manually verified**.

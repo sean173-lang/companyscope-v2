@@ -9,7 +9,7 @@ Keep the legal/corporate-intelligence use case and narrow the initial hypothesis
 | Stage | Purpose | Practical outputs and go/no-go gate |
 | --- | --- | --- |
 | **POC closeout** (existing evidence, then short review) | Reproduce the n8n-to-FastAPI flow and review the existing Tesco evidence without another provider run. | Exact-entity path, report persistence, source inspection, failure handling and reviewer boundary are demonstrated. Document known retention/trace limitations. Decide whether to stop, revise or test a supervised pilot. |
-| **Bootcamp MVP demonstration** | Demonstrate one complete company-intelligence workflow in the direct application, including profile, tabs, evidence and Ask CompanyScope. | Show saved research evidence, not invented sample metrics. State that the manual benchmark and semantic review are pending. The system must leave the user in control of conclusions. |
+| **Bootcamp MVP demonstration** | Demonstrate one complete company-intelligence workflow in the direct application, including profile, tabs, evidence and Ask CompanyScope. | Show saved research evidence and the founder-reported n=1 Greggs timing comparison. State that quality was not independently validated and the system leaves conclusions to the human reviewer. |
 | **Small supervised pilot (proposed, not underway)** | If a firm sponsor later agrees, evaluate a small set of public-company tasks using an agreed reference pack and reviewers. | Measure elapsed time, factual correctness, evidence attribution, unsupported statements, human review time, completion/failure rates and provider usage. Set thresholds with the sponsor before testing; do not invent thresholds here. Proceed only if security/privacy review and evidence quality are acceptable. |
 | **Limited deployment (conditional future option)** | Consider operational use by one firm after pilot acceptance. | Confirm security, access boundaries, retention, vendor contracts, support/incident handling, legal/privacy responsibilities and production hosting. Obtain explicit sponsor approval and re-estimate costs. |
 | **Germany discovery (later)** | Assess potential market/provider and legal fit separately. | Confirm target workflow, German register coverage, entity and ownership semantics, language quality, AI Act/GDPR roles, data location and economics before making a delivery commitment. |
@@ -37,11 +37,11 @@ The one-company manual/AI stopwatch exercise in [`benchmark/`](../benchmark/) is
 
 ## Immediate bootcamp completion sequence
 
-1. Complete the manual Companies House checklist for Greggs PLC (00502851), record actual times and findings.
-2. If the operator separately approves it, run the matched CompanyScope case and perform the same evidence review; do not start it while preparing this package.
-3. Put genuine trace IDs/metadata and the synthetic case outcomes on the prepared dashboard; keep synthetic reliability clearly separate from human-reviewed semantic performance.
+1. Retain the founder-reported Greggs PLC (00502851) manual-versus-CompanyScope result as a single observed case; keep its limits and source attribution alongside the dashboard and ROI example.
+2. Keep the factual-quality denominator, evidence coverage and independent adjudication unscored because these were not recorded. Do not treat the reported absence of issues during one review as validated accuracy.
+3. Keep genuine trace IDs/metadata and synthetic case outcomes separate from the human workflow timing result.
 4. Present the existing POC/MVP, measured evidence and assumptions, risks, compliance screening and gated strategy in plain language.
-5. Replace the ROI placeholders/assumptions with benchmark inputs only after measurement, and keep all other scenario inputs labelled as estimates.
+5. Preserve conservative/base/optimistic ROI assumptions alongside the separate benchmark-based illustration; revise either only when better attributed measurements or costs are available.
 
 ## Decision boundary
 

@@ -25,7 +25,7 @@ CompanyScope brings together UK registry information and limited web research in
 
 ## Value hypothesis and how to test it
 
-The hypothesis is that a linked, consolidated first-pass record may reduce navigation and preparation effort while making evidence limitations easier to spot. Neither time savings, factual accuracy, reviewer effort, willingness to pay, nor customer adoption has yet been measured. The planned one-company stopwatch comparison is a small internal exercise only. A supervised pilot with a firm is needed before generalizing outcomes.
+The hypothesis is that a linked, consolidated first-pass record may reduce navigation and preparation effort while making evidence limitations easier to spot. In one founder-reported Greggs PLC task (n=1, 2 December 2026), manual research took 30 minutes and the assisted workflow took 3.4 minutes including review, a reported 26.6-minute (88.67%) difference. This single observation is not independently validated; familiarity bias is possible, and it does not establish typical savings, factual accuracy or customer outcomes. The user's report of no issues found is not an accuracy score. See [`benchmark/round2_business_value_methodology.md`](../benchmark/round2_business_value_methodology.md). A broader supervised evaluation is needed before generalizing outcomes.
 
 ## Germany
 

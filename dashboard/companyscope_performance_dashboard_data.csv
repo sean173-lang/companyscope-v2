@@ -1,4 +1,9 @@
 dashboard_view,label,series,value,unit,evidence_type,notes
+Business value benchmark,Manual research,User-reported · minutes,30.0,minutes,user_reported_measurement,"Manual research duration reported by founder. Greggs PLC (00502851), 2026-12-02; one company/task (n=1)."
+Business value benchmark,CompanyScope automated,User-reported · minutes,0.4,minutes,user_reported_measurement,"Automated research duration reported by founder; no retained Greggs run timestamps found in repository artifacts. Greggs PLC (00502851), 2026-12-02; one company/task (n=1)."
+Business value benchmark,Human review,User-reported · minutes,3.0,minutes,user_reported_measurement,"Human review effort reported by founder; reviewer reported no incorrect or missing information identified, without a recorded fact-opportunity denominator or independent adjudication. Greggs PLC (00502851), 2026-12-02; one company/task (n=1)."
+Business value benchmark,Combined assisted workflow,User-reported · minutes,3.4,minutes,user_reported_measurement,"Reported combined time: 24-second automated research plus 3-minute human review. Greggs PLC (00502851), 2026-12-02; one company/task (n=1)."
+Business value benchmark,Time saved,User-reported · minutes,26.6,minutes,derived_from_user_reported_measurements,"30.0 manual minutes less 3.4 assisted minutes. Greggs PLC (00502851), 2026-12-02; one company/task (n=1)."
 Provider latency,Companies House,company_profile,185.0,milliseconds,actual_recorded,Recorded provider latency for one saved Tesco PLC research run on 2026-11-28; not a trend.
 Provider latency,Tavily,public_web_search,1114.0,milliseconds,actual_recorded,Recorded provider latency for one saved Tesco PLC research run on 2026-11-28; not a trend.
 Provider latency,OpenAI,structured_analysis,11697.0,milliseconds,actual_recorded,Recorded provider latency for one saved Tesco PLC research run on 2026-11-28; not a trend.
@@ -13,9 +18,11 @@ Calculated model cost,2026-11-27 · analysis succeeded; persistence failed,Token
 Model token consumption,2026-11-28 · research persisted,Input,2109.0,tokens,actual_recorded,Recorded token count for one OpenAI analysis call. One 2026-11-27 analysis did not persist its report.
 Model token consumption,2026-11-28 · research persisted,Output,693.0,tokens,actual_recorded,Recorded token count for one OpenAI analysis call. One 2026-11-27 analysis did not persist its report.
 Calculated model cost,2026-11-28 · research persisted,Token-rate calculation,732.15,micro-USD,calculated_not_billed,"Calculated from saved input/output tokens at standard uncached gpt-4o-mini list prices; USD 0.00073215 estimate, not invoice spend."
-ROI scenarios,Conservative,12 months,-93.01,net ROI percent,scenario_assumption,120 cases/year; 0.25 net hours saved/case; €81.25/hour; costs and FX are scenario assumptions.
-ROI scenarios,Conservative,36 months,-81.53,net ROI percent,scenario_assumption,120 cases/year; 0.25 net hours saved/case; €81.25/hour; costs and FX are scenario assumptions.
-ROI scenarios,Base,12 months,-51.23,net ROI percent,scenario_assumption,300 cases/year; 0.75 net hours saved/case; €81.25/hour; costs and FX are scenario assumptions.
-ROI scenarios,Base,36 months,15.55,net ROI percent,scenario_assumption,300 cases/year; 0.75 net hours saved/case; €81.25/hour; costs and FX are scenario assumptions.
-ROI scenarios,Optimistic,12 months,45.55,net ROI percent,scenario_assumption,600 cases/year; 1.25 net hours saved/case; €81.25/hour; costs and FX are scenario assumptions.
-ROI scenarios,Optimistic,36 months,201.68,net ROI percent,scenario_assumption,600 cases/year; 1.25 net hours saved/case; €81.25/hour; costs and FX are scenario assumptions.
+ROI scenarios,Conservative,12 months,-93.01,net ROI percent,scenario_assumption,"Potential gross labor value €2,438; 120 checks/year; €81.25/hour. All inputs are scenario assumptions."
+ROI scenarios,Conservative,36 months,-81.53,net ROI percent,scenario_assumption,"Potential gross labor value €7,312; 120 checks/year; €81.25/hour. All inputs are scenario assumptions."
+ROI scenarios,Base,12 months,-51.23,net ROI percent,scenario_assumption,"Potential gross labor value €18,281; 300 checks/year; €81.25/hour. All inputs are scenario assumptions."
+ROI scenarios,Base,36 months,15.55,net ROI percent,scenario_assumption,"Potential gross labor value €54,844; 300 checks/year; €81.25/hour. All inputs are scenario assumptions."
+ROI scenarios,Optimistic,12 months,45.55,net ROI percent,scenario_assumption,"Potential gross labor value €60,938; 600 checks/year; €81.25/hour. All inputs are scenario assumptions."
+ROI scenarios,Optimistic,36 months,201.68,net ROI percent,scenario_assumption,"Potential gross labor value €182,812; 600 checks/year; €81.25/hour. All inputs are scenario assumptions."
+ROI scenarios,Benchmark-based illustration,12 months,-29.04,net ROI percent,user_reported_measurement_plus_assumptions,"Potential gross labor value €26,600; 1200 checks/year; €50/hour. Time saving draws on one founder-reported Greggs task; volume, rate and costs are assumptions."
+ROI scenarios,Benchmark-based illustration,36 months,68.14,net ROI percent,user_reported_measurement_plus_assumptions,"Potential gross labor value €79,800; 1200 checks/year; €50/hour. Time saving draws on one founder-reported Greggs task; volume, rate and costs are assumptions."

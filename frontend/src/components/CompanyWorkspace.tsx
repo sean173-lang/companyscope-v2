@@ -232,7 +232,7 @@ export default function CompanyWorkspace({ token, workspaceId, mode, onStartRese
 
   async function submitResearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!allowProviders || researching || (jurisdiction === 'GB' && !selectedCandidate)) return
+    if (jurisdiction !== 'GB' || !allowProviders || researching || !selectedCandidate) return
     setResearching(true)
     setProgress([])
     setResearchError('')
@@ -268,7 +268,7 @@ export default function CompanyWorkspace({ token, workspaceId, mode, onStartRese
       ? company.latest_snapshot_at
       : latest
   }, null)
-  const authorizationVisible = jurisdiction === 'GB' ? Boolean(selectedCandidate) : name.trim().length >= 2
+  const authorizationVisible = jurisdiction === 'GB' && Boolean(selectedCandidate)
   const orderedDossiers = [...companies].sort((a, b) => {
     const timeA = Date.parse(a.last_researched_at || a.latest_snapshot_at || '') || 0
     const timeB = Date.parse(b.last_researched_at || b.latest_snapshot_at || '') || 0
@@ -287,6 +287,7 @@ export default function CompanyWorkspace({ token, workspaceId, mode, onStartRese
 
   function handleDashboardSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (jurisdiction !== 'GB') return
     if (jurisdiction === 'GB' && !selectedCandidate) {
       setRegistryListOpen(true)
       companySearchRef.current?.focus()
@@ -327,7 +328,7 @@ export default function CompanyWorkspace({ token, workspaceId, mode, onStartRese
                   aria-controls={jurisdiction === 'GB' ? 'registry-candidate-list' : undefined}
                   aria-activedescendant={activeCandidateIndex >= 0 ? `registry-candidate-${activeCandidateIndex}` : undefined}
                   autoComplete="organization"
-                  placeholder={jurisdiction === 'GB' ? 'Company name or registration number' : 'Registered company name'}
+                  placeholder={jurisdiction === 'GB' ? 'Company name or registration number' : 'Company search unavailable for Germany'}
                   value={name}
                   onFocus={() => { if (jurisdiction === 'GB' && !selectedCandidate && name.trim().length >= 2) setRegistryListOpen(true) }}
                   onKeyDown={handleRegistryKeyDown}
@@ -341,14 +342,14 @@ export default function CompanyWorkspace({ token, workspaceId, mode, onStartRese
                     setRegistryError('')
                     setRegistryListOpen(true)
                   }}
-                  disabled={researching}
+                  disabled={researching || jurisdiction === 'DE'}
                   required
                   minLength={2}
                   maxLength={200}
                 />
                 {registryLoading && jurisdiction === 'GB' && <LoaderCircle size={15} className="spin" aria-label="Searching Companies House" />}
-                <button type="submit" disabled={researching || (jurisdiction === 'DE' && name.trim().length < 2) || (selectedForResearch && !allowProviders)}>
-                  {researching ? 'Researching' : selectedForResearch ? 'Begin research' : 'Find company'}
+                <button type="submit" disabled={researching || jurisdiction === 'DE' || (selectedForResearch && !allowProviders)}>
+                  {researching ? 'Researching' : jurisdiction === 'DE' ? 'Coming soon' : selectedForResearch ? 'Begin research' : 'Find company'}
                   <ExtravaganzaIcon name="arrow" />
                 </button>
               </div>
@@ -366,15 +367,20 @@ export default function CompanyWorkspace({ token, workspaceId, mode, onStartRese
               </div>}
               <div className="searchmeta">
                 <label className="gb"><b>{jurisdiction}</b><select aria-label="Research jurisdiction" value={jurisdiction} disabled={researching} onChange={(event) => {
-                  setJurisdiction(event.target.value as 'GB' | 'DE')
+                  const nextJurisdiction = event.target.value as 'GB' | 'DE'
+                  setJurisdiction(nextJurisdiction)
                   setSelectedCandidate(null)
                   setRegistryCandidates([])
+                  setRegistryLoading(false)
+                  setRegistryError('')
+                  setResearchError('')
                   setActiveCandidateIndex(-1)
                   setRegistryListOpen(false)
                   setAllowProviders(false)
-                }}><option value="GB">United Kingdom · Companies House</option><option value="DE">Germany · OpenRegister</option></select></label>
-                {selectedCandidate ? <span><b>{selectedCandidate.official_name}</b> · No. {selectedCandidate.registration_number}</span> : <span>{jurisdiction === 'GB' ? 'Companies House · confirm entity before research' : 'OpenRegister · confirm registered name before research'}</span>}
+                }}><option value="GB">United Kingdom · Companies House</option><option value="DE">Germany · OpenRegister · Coming soon</option></select>{jurisdiction === 'DE' && <i className="xg-jurisdiction-badge">Coming soon</i>}</label>
+                {selectedCandidate ? <span><b>{selectedCandidate.official_name}</b> · No. {selectedCandidate.registration_number}</span> : <span>{jurisdiction === 'GB' ? 'Companies House · confirm entity before research' : 'OpenRegister integration planned for an upcoming release'}</span>}
               </div>
+              {jurisdiction === 'DE' && <div className="xg-coming-soon" role="status" aria-live="polite"><Sparkles size={16} /><div><strong>German Corporate Intelligence — Coming Soon</strong><p>OpenRegister integration is planned for an upcoming release. CompanyScope currently supports UK corporate intelligence through Companies House.</p></div></div>}
               {authorizationVisible && <div className="xg-authorization">
                 <label><input type="checkbox" checked={allowProviders} onChange={(event) => setAllowProviders(event.target.checked)} disabled={researching} /><span><b>Authorize external research</b><small>Uses configured registry, public-search and AI providers for this company.</small></span></label>
                 {selectedCandidate && <button className="xg-change-entity" type="button" onClick={() => { setSelectedCandidate(null); setName(''); setAllowProviders(false); setRegistryListOpen(true); companySearchRef.current?.focus() }}>Change entity</button>}

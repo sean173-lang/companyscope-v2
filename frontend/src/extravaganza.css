@@ -127,3 +127,9 @@
 @media (prefers-reduced-motion: reduce) {
   .xg-dashboard .lens-art svg { transition:none; }
 }
+.xg-app-frame .xg-jurisdiction-badge { flex:none;color:#D8B4FE;background:#D8B4FE12;border:1px solid #D8B4FE32;border-radius:999px;padding:3px 7px;font-size:8px;font-style:normal;white-space:nowrap; }
+.xg-app-frame .xg-coming-soon { display:flex;align-items:flex-start;gap:11px;margin-top:12px;padding:13px 15px;border:1px solid #D8B4FE36;border-left:2px solid #A78BFA;border-radius:9px;background:linear-gradient(110deg,#21182Fdd,#15121fef);box-shadow:0 10px 28px #08061155;color:#D8B4FE; }
+.xg-app-frame .xg-coming-soon>svg { flex:none;margin-top:1px; }
+.xg-app-frame .xg-coming-soon strong { display:block;color:#F5F0FF;font-size:11px;font-weight:600;letter-spacing:.05px; }
+.xg-app-frame .xg-coming-soon p { max-width:540px;margin:4px 0 0;color:#c5bbd5;font-size:10px;line-height:1.55; }
+@media (prefers-reduced-motion: reduce) { .xg-app-frame .xg-coming-soon { animation:none;transition:none; } }

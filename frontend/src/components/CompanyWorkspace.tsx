@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Activity, Building2, Clock3, LoaderCircle, Search, Sparkles } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { getCompanies, getCompany, getRegistryCandidates, streamResearch, type CompanyListItem, type CompanyProfile, type RegistryCandidate, type ResearchProgress } from '../lib/company'
+import { companyInitials, getCompanies, getCompany, getRegistryCandidates, streamResearch, type CompanyListItem, type CompanyProfile, type RegistryCandidate, type ResearchProgress } from '../lib/company'
 import { ProfilePanel } from './CompanyProfileTabs'
 import { ExtravaganzaIcon } from './ExtravaganzaIconSprite'
 import { IntelligenceLens } from './IntelligenceLens'
@@ -25,10 +25,6 @@ function timeLabel(value: string | null) {
 function dateLabel(value: string | null) {
   if (!value) return 'Not captured'
   return new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(value))
-}
-
-function initials(name: string) {
-  return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0] ?? '').join('').toUpperCase()
 }
 
 type PaletteProps = {
@@ -104,6 +100,16 @@ export default function CompanyWorkspace({ token, workspaceId, mode, onStartRese
   const [commandQuery, setCommandQuery] = useState('')
   const companySearchRef = useRef<HTMLInputElement>(null)
   const paletteInputRef = useRef<HTMLInputElement>(null)
+
+  const startResearchFromProfile = useCallback(() => {
+    setProfile(null)
+    onProfileVisibilityChange?.(false)
+    if (mode === 'companies') {
+      onStartResearch?.()
+      return
+    }
+    window.requestAnimationFrame(() => companySearchRef.current?.focus())
+  }, [mode, onProfileVisibilityChange, onStartResearch])
 
   const refreshCompanies = useCallback(async () => {
     setLoading(true)
@@ -254,7 +260,6 @@ export default function CompanyWorkspace({ token, workspaceId, mode, onStartRese
 
   const progressByStage = new Map(progress.map((item) => [item.stage, item]))
   const completedStageCount = progress.filter((item) => item.state === 'completed' || item.state === 'completed_with_fallback').length
-  const layout = reducedMotion === false ? { initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 } } : {}
   const statusRecords = companies.filter((company) => Boolean(company.status))
   const activeStatusCount = statusRecords.filter((company) => company.status?.toLowerCase() === 'active').length
   const latestSnapshotAt = companies.reduce<string | null>((latest, company) => {
@@ -299,10 +304,10 @@ export default function CompanyWorkspace({ token, workspaceId, mode, onStartRese
     const jurisdictionName = jurisdiction === 'GB' ? 'United Kingdom' : 'Germany'
     const selectedForResearch = jurisdiction === 'GB' ? Boolean(selectedCandidate) : name.trim().length >= 2
     const tilePalette = [
-      ['#312449', '#dfc4ff'], ['#26334e', '#c0d3ff'], ['#243b35', '#b7e5cd'], ['#3c3022', '#f0d4a0'], ['#41273a', '#f0b5db'],
+      ['#312449', '#dfc4ff'], ['#2d2545', '#c9bcff'], ['#332249', '#d5b9ff'], ['#30243f', '#d9c7ef'], ['#2d2b4a', '#cbd1ff'],
     ]
     return <div className="xg-dashboard">
-      {profile ? <ProfilePanel key={profile.id} profile={profile} onClose={() => { setProfile(null); onProfileVisibilityChange?.(false) }} token={token} workspaceId={workspaceId} /> : <div className="content xg-content">
+      {profile ? <ProfilePanel key={profile.id} profile={profile} onClose={() => { setProfile(null); onProfileVisibilityChange?.(false) }} onStartResearch={startResearchFromProfile} token={token} workspaceId={workspaceId} /> : <div className="content xg-content">
         <div className="preline"><span><b>01</b> / Corporate intelligence workspace</span><span className="date">{new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).format(new Date()).toUpperCase()}</span></div>
         <section className="hero entrance" aria-label="Company research">
           <div className="hero-content">
@@ -389,8 +394,8 @@ export default function CompanyWorkspace({ token, workspaceId, mode, onStartRese
 
         <section className="metrics entrance" aria-label="Saved workspace summary">
           <div className="metric"><div className="micon"><ExtravaganzaIcon name="folder" /></div><div><strong>{loading ? '…' : String(companies.length).padStart(2, '0')}</strong><small>Saved companies</small></div><span className="trend">WORKSPACE</span></div>
-          <div className="metric"><div className="micon green"><ExtravaganzaIcon name="check" /></div><div><strong>{statusRecords.length ? `${activeStatusCount} of ${statusRecords.length}` : '—'}</strong><small>Reported active</small></div><span className="trend">STATUS DATA</span></div>
-          <div className="metric"><div className="micon cyan"><ExtravaganzaIcon name="clock" /></div><div><strong>{loading ? '…' : latestSnapshotAt ? new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short' }).format(new Date(latestSnapshotAt)) : '—'}</strong><small>{latestSnapshotAt ? 'Latest saved snapshot' : 'No saved snapshot date'}</small></div><span className="trend">{latestSnapshotAt ? new Intl.DateTimeFormat('en-GB', { year: 'numeric' }).format(new Date(latestSnapshotAt)) : 'ARCHIVE'}</span></div>
+          <div className="metric"><div className="micon is-status"><ExtravaganzaIcon name="check" /></div><div><strong>{statusRecords.length ? `${activeStatusCount} of ${statusRecords.length}` : '—'}</strong><small>Reported active</small></div><span className="trend">STATUS DATA</span></div>
+          <div className="metric"><div className="micon is-snapshot"><ExtravaganzaIcon name="clock" /></div><div><strong>{loading ? '…' : latestSnapshotAt ? new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short' }).format(new Date(latestSnapshotAt)) : '—'}</strong><small>{latestSnapshotAt ? 'Latest saved snapshot' : 'No saved snapshot date'}</small></div><span className="trend">{latestSnapshotAt ? new Intl.DateTimeFormat('en-GB', { year: 'numeric' }).format(new Date(latestSnapshotAt)) : 'ARCHIVE'}</span></div>
         </section>
 
         <div className="lower entrance">
@@ -403,7 +408,7 @@ export default function CompanyWorkspace({ token, workspaceId, mode, onStartRese
                 const active = company.status?.toLowerCase() === 'active'
                 const capturedDate = company.latest_snapshot_at || company.last_researched_at
                 return <button type="button" key={company.id} className={`dossier${selectedDossierId === company.id ? ' selected' : ''}`} aria-label={`Select ${company.name}`} aria-pressed={selectedDossierId === company.id} onClick={() => chooseDossier(company.id)}>
-                  <span className="co"><span className="mono" style={{ '--tile': palette[0], '--fg': palette[1] } as React.CSSProperties}>{initials(company.name)}</span><span className="name"><strong title={company.name}>{company.name}</strong><small>{company.jurisdiction} · {company.legal_form || 'Legal form not reported'}</small></span></span>
+                  <span className="co"><span className="mono" style={{ '--tile': palette[0], '--fg': palette[1] } as React.CSSProperties}>{companyInitials(company.name)}</span><span className="name"><strong title={company.name}>{company.name}</strong><small>{company.jurisdiction} · {company.legal_form || 'Legal form not reported'}</small></span></span>
                   <span className="reg">{company.register_id}</span>
                   <span className={`status${active ? '' : ' status-other'}`}>{active && <i />} {company.status || 'Not reported'}</span>
                   <span className="stamp">{capturedDate ? new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short' }).format(new Date(capturedDate)) : '—'}<small>{capturedDate ? 'Saved capture' : 'Not captured'}</small></span>
@@ -417,7 +422,7 @@ export default function CompanyWorkspace({ token, workspaceId, mode, onStartRese
             <div className="inspector-head"><h2 id="selected-dossier-title">Selected dossier</h2><span>{selectedDossier ? 'SAVED PROFILE' : 'NO SELECTION'}</span></div>
             {selectedDossier ? <div className="focus-card">
               <div className="focus-kicker"><span className="dot" /> SAVED PROFILE</div>
-              <div className="focus-name"><span className="mono" style={{ '--tile': tilePalette[0][0], '--fg': tilePalette[0][1] } as React.CSSProperties}>{initials(selectedDossier.name)}</span><div><h3>{selectedDossier.name}</h3><small>{selectedDossier.register_id} · {selectedDossier.legal_form || 'Legal form not reported'}</small></div></div>
+              <div className="focus-name"><span className="mono" style={{ '--tile': tilePalette[0][0], '--fg': tilePalette[0][1] } as React.CSSProperties}>{companyInitials(selectedDossier.name)}</span><div><h3>{selectedDossier.name}</h3><small>{selectedDossier.register_id} · {selectedDossier.legal_form || 'Legal form not reported'}</small></div></div>
               <dl className="facts"><div><dt>Jurisdiction</dt><dd>{selectedDossier.jurisdiction === 'GB' ? 'United Kingdom' : selectedDossier.jurisdiction}</dd></div><div><dt>Register status</dt><dd className={selectedDossier.status?.toLowerCase() === 'active' ? 'xg-status-active' : ''}>{selectedDossier.status || 'Not reported'}</dd></div><div><dt>Last saved</dt><dd>{dateLabel(selectedDossier.latest_snapshot_at || selectedDossier.last_researched_at)}</dd></div></dl>
               <button type="button" className="openbtn" onClick={() => void openProfile(selectedDossier.id)}>Open dossier <ExtravaganzaIcon name="arrow" /></button>
               <p className="smallnote">Saved register status, not a live check or legal conclusion.</p>
@@ -433,18 +438,14 @@ export default function CompanyWorkspace({ token, workspaceId, mode, onStartRese
 
   return (
     <motion.div className="cs-workspace content" layout>
-      {!profile && <motion.div className="cs-hero" hidden={Boolean(profile)} {...layout}>
-        <div><span className="cs-kicker"><span className="cs-kicker-dot" /> COMPANY INTELLIGENCE</span><h1>Your company<br /><em>intelligence library.</em></h1><p>Corporate registry facts, public evidence, and structured analysis in one workspace.</p></div>
-        <div className="cs-hero-mark" aria-hidden="true"><Building2 size={31} /><span>CS / {jurisdiction}</span></div>
-      </motion.div>}
-      <motion.section className="cs-company-library" hidden={Boolean(profile)} aria-labelledby="company-list-title" layout>
-        <div className="cs-section-title"><div><span className="cs-kicker">WORKSPACE RECORDS <span className="cs-kicker-index">/ 02</span></span><h2 id="company-list-title">Company profiles</h2></div><label className="cs-list-search"><Search size={14} /><input aria-label="Search saved companies" placeholder="Search saved profiles" value={query} onChange={(event) => setQuery(event.target.value)} /></label></div>
+      <motion.section className="cs-company-library extravaganza-library" hidden={Boolean(profile)} aria-labelledby="company-list-title" layout>
+        <div className="cs-library-heading"><div><span className="cs-kicker"><span className="cs-kicker-dot" /> WORKSPACE RECORDS</span><h1 id="company-list-title">Company dossiers</h1><p>Saved corporate intelligence in this workspace.</p></div><label className="cs-list-search"><Search size={14} /><input aria-label="Search saved companies" placeholder="Search dossiers" value={query} onChange={(event) => setQuery(event.target.value)} /></label></div>
         {listError && <div className="cs-inline-error" role="alert">{listError}</div>}
-        <AnimatePresence mode="wait" initial={false}>{loading ? <motion.div key="loading" className="cs-loading" initial={reducedMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}><LoaderCircle size={16} className="spin" /> Loading workspace records…</motion.div> : companies.length ? <motion.div key="company-list" layout className="cs-company-grid">{companies.map((company, index) => <motion.button layout className="cs-company-tile" key={company.id} onClick={() => void openProfile(company.id)} initial={reducedMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} whileHover={reducedMotion ? undefined : { y: -3 }} whileTap={reducedMotion ? undefined : { scale: .99 }} transition={{ duration: reducedMotion ? 0 : .22, delay: reducedMotion ? 0 : Math.min(index * .025, .15), layout: { duration: .22 } }}>
-          <span className="cs-company-tile-icon"><Building2 size={17} /></span><span className="cs-company-jurisdiction">{company.jurisdiction} · {company.status || 'Status not reported'}</span><strong>{company.name}</strong><small>{company.legal_form || 'Legal form unavailable'} · {company.register_id}</small><span className="cs-company-researched"><Clock3 size={12} /> {timeLabel(company.last_researched_at)}</span>
-        </motion.button>)}</motion.div> : <motion.div key="empty" className="cs-empty-state" initial={reducedMotion ? false : { opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }}><div className="cs-empty-emblem"><Building2 size={20} /></div><h3>{query ? 'No matching saved profiles' : 'Your workspace is ready'}</h3><p>{query ? 'Try another name or clear your search.' : 'Research a company to create the first persistent profile. This list only contains records saved in this workspace.'}</p>{onStartResearch && <button className="cs-quiet-button" onClick={onStartResearch}>Start research</button>}</motion.div>}</AnimatePresence>
+        <AnimatePresence mode="wait" initial={false}>{loading ? <motion.div key="loading" className="cs-loading" initial={reducedMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}><LoaderCircle size={16} className="spin" /> Loading workspace records…</motion.div> : companies.length ? <motion.div key="company-list" layout className="cs-library-table-wrap"><div className="cs-library-table" aria-label="Saved company dossiers"><div className="cs-library-row cs-library-head"><span>Company</span><span>Registration</span><span>Status</span><span>Last researched</span><span aria-hidden="true" /></div>{companies.map((company, index) => <motion.button layout type="button" className="cs-library-row" key={company.id} aria-label={`Open ${company.name} dossier`} onClick={() => void openProfile(company.id)} initial={reducedMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} whileHover={reducedMotion ? undefined : { x: 3 }} whileTap={reducedMotion ? undefined : { scale: .998 }} transition={{ duration: reducedMotion ? 0 : .2, delay: reducedMotion ? 0 : Math.min(index * .02, .12), layout: { duration: .2 } }}>
+          <span className="cs-library-company"><i>{companyInitials(company.name)}</i><b>{company.name}</b></span><span className="cs-library-registration">{company.jurisdiction} · {company.register_id}</span><span className={`cs-library-status${company.status?.toLowerCase() === 'active' ? ' is-active' : ''}`}>{company.status || 'Not reported'}</span><span className="cs-library-date"><Clock3 size={13} />{timeLabel(company.last_researched_at)}</span><span className="cs-library-open" aria-hidden="true">↗</span>
+        </motion.button>)}</div></motion.div> : <motion.div key="empty" className="cs-empty-state" initial={reducedMotion ? false : { opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }}><div className="cs-empty-emblem"><Building2 size={20} /></div><h3>{query ? 'No matching saved profiles' : 'Your workspace is ready'}</h3><p>{query ? 'Try another name or clear your search.' : 'Research a company to create the first persistent profile. This list only contains records saved in this workspace.'}</p>{onStartResearch && <button className="cs-quiet-button" onClick={onStartResearch}>Start research</button>}</motion.div>}</AnimatePresence>
       </motion.section>
-      <AnimatePresence mode="wait" initial={false}>{profile && <ProfilePanel key={profile.id} profile={profile} onClose={() => { setProfile(null); onProfileVisibilityChange?.(false) }} token={token} workspaceId={workspaceId} />}</AnimatePresence>
+      <AnimatePresence mode="wait" initial={false}>{profile && <ProfilePanel key={profile.id} profile={profile} onClose={() => { setProfile(null); onProfileVisibilityChange?.(false) }} onStartResearch={startResearchFromProfile} token={token} workspaceId={workspaceId} />}</AnimatePresence>
       {reportNotice && <div className="cs-report-toast" role="status" aria-live="polite"><Sparkles size={14} /> {reportNotice}</div>}
       <DossierCommandPalette open={commandOpen} query={commandQuery} companies={orderedDossiers} onQueryChange={setCommandQuery} onClose={closePalette} onOpenCompany={(companyId) => { closePalette(); void openProfile(companyId) }} onNavigate={onNavigate} />
       <footer className="cs-footer"><span>COMPANYSCOPE · OBSIDIAN</span><span>AI findings require qualified human verification.</span></footer>

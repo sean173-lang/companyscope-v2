@@ -10,6 +10,7 @@ const vite = await createServer({
   server: { middlewareMode: true, ws: false },
 })
 const { FilingsTab, GovernanceTab, ProfilePanel, RiskTab } = await vite.ssrLoadModule('/src/components/CompanyProfileTabs.tsx')
+const { DossierSeal } = await vite.ssrLoadModule('/src/components/DossierSeal.tsx')
 
 test.after(async () => vite.close())
 
@@ -82,7 +83,16 @@ test('profile renders only navigation and overview by default, with dedicated in
   assert.ok(!markup.includes('Evidence graph and inspector'))
   assert.ok(!markup.includes('Evidence graph'))
   assert.ok(markup.includes('id="company-profile-tab-evidence"'))
+  assert.ok(markup.includes('class="cs-profile-panel dossier-extravaganza"'))
+  assert.ok(markup.includes('DECORATIVE BRAND ELEMENT · NOT AN INTELLIGENCE SCORE'))
+  assert.ok(markup.includes('>Current officers</span><strong>—</strong>'), 'Missing governance data is shown as unavailable, not zero')
   assert.ok(!markup.includes('Research and company history'))
+})
+
+test('dossier seal uses the selected company monogram rather than fixed initials', () => {
+  const markup = renderToStaticMarkup(React.createElement(DossierSeal, { companyName: 'TESCO PLC' }))
+  assert.ok(markup.includes('>TP</text>'))
+  assert.ok(!markup.includes('>AR</text>'))
 })
 
 test('overview presents evidence-linked intelligence and expandable supporting analysis', () => {

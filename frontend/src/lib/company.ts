@@ -11,6 +11,10 @@ export type CompanyListItem = {
   latest_snapshot_at: string | null
 }
 
+export function companyInitials(name: string): string {
+  return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0] ?? '').join('').toUpperCase()
+}
+
 export type CompanyProfile = CompanyListItem & {
   registered_address: Record<string, unknown> | null
   insolvency_request_failure?: { provider: string; operation: string; error_code: string | null; created_at: string } | null

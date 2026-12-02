@@ -17,11 +17,11 @@ const kindFilters: { id: RelationshipKindFilter; label: string }[] = [
   { id: 'entitled_entity', label: 'Charge beneficiaries' },
 ]
 const kindColors: Record<RelationshipKind, string> = {
-  company: '#b7a5ff',
-  officer: '#9eafff',
-  psc_person: '#d9a9ee',
-  corporate_controller: '#7fd0b1',
-  entitled_entity: '#e5c27e',
+  company: '#F5F0FF',
+  officer: '#A78BFA',
+  psc_person: '#D8B4FE',
+  corporate_controller: '#8270B2',
+  entitled_entity: '#B9A5E8',
 }
 
 function stateLabel(state: RelationshipState) {

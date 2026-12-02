@@ -1,29 +1,39 @@
-# Round 2 dashboard validation
+# Round 2 dashboard and workbook validation
 
-## Automated checks completed (2 December 2026)
+## Automated checks (2 December 2026)
 
-- Rebuilt `companyscope_round2_performance.twbx` from retained local data, the founder-reported benchmark CSV and the user-inspected LangSmith trace record; no provider, database or Tableau service requests were made.
-- Verified the `.twbx` archive contains one workbook, one embedded Hyper extract and one normalized chart CSV.
-- Parsed the Tableau workbook and verified seven worksheet definitions and seven corresponding dashboard chart zones.
-- Verified all 28 normalized observations against the Hyper extract across seven views, including five Greggs benchmark timing observations, one separately recorded 19,194.724 ms Greggs backend trace duration, three Tesco provider-stage timings and eight 12/36-month ROI records.
-- Verified the LangSmith duration is represented as backend execution time, not substituted for the user-reported end-to-end benchmark timing; exact benchmark-run linkage remains unverified.
-- Verified benchmark points carry user-reported or derived-from-user-reported classifications; the benchmark data contains no factual accuracy percentage.
-- Verified workbook caveats disclose `n=1`, no independent quality validation, synthetic deterministic checks, gross labor value versus net ROI, and cost estimates versus invoices.
-- Verified the preserved ROI scenarios plus the benchmark-based illustration: annual potential gross labor value €26,600; 12-month modeled cost €37,487.18 and net ROI −29.04%; 36-month modeled cost €47,461.54 and net ROI +68.14%.
-- The saved-research run metadata still contains Tesco records only. The LangSmith trace corroborates Greggs identity and supplies backend duration, but does not independently establish that it is the run measured in the user-reported 24-second end-to-end benchmark.
-- Two original user Desktop screenshots showing the trace result and duration were copied to `../langsmith/screenshots/`; no replacement screenshots were generated.
+- Promoted the user-approved release workbook to [`companyscope_round2_performance.twbx`](companyscope_round2_performance.twbx). Removed the intermediate candidate workbooks from the submission package.
+- ZIP integrity and XML parsing pass. The workbook contains one TWB, one packaged Hyper extract, the unchanged 28-row performance CSV, and its chart adapter.
+- Verified seven worksheet definitions and seven dashboard charts. Relevant category filters include 5 benchmark, 8 ROI, 4 latency, 2 saved-evidence, 3 deterministic-evaluation, 4 token, and 2 estimated-cost categories.
+- The Hyper extract contains 28 rows; unrelated measures remain NULL and are excluded by worksheet filters rather than converted to zero.
+- Verified chart units: workflow benchmark in minutes, ROI in percent, latency in seconds, and estimated costs in USD. The complete original performance CSV is byte-for-byte unchanged in the package.
+- Verified provenance distinguishes the Tesco saved-report classifications (3 Supported / 2 Unverified) from the separate Greggs LangSmith trace classifications (5 Supported / 2 Unverified). Neither is called an accuracy score.
+- Verified benchmark-based illustrative values: €26,600 potential annual gross labor value under assumptions; €37,487.18 modeled 12-month cost and −29.04% net ROI; €47,461.54 modeled 36-month cost and +68.14% net ROI.
+- The reproducible generator [`../scripts/data/build_round2_tableau_release.py`](../scripts/data/build_round2_tableau_release.py) was run against a temporary output path. It retained seven sheets, the seven category-filter counts above, and all 28 underlying rows. The promoted workbook was not overwritten during that generator check.
 
-Current packaged workbook SHA-256: `fa3f37b1338f65daa358909ed7a7761cde9e990202d49b4606ed387eb405db41`.
+Promoted workbook SHA-256: `cb2ce08c0b5971e8ee52dce68f0fb7fa1ca483014ccef104032287bd44cefd4e`.
 
-## Manual Tableau rendering check
+## Tableau Desktop visual verification
 
-Tableau Desktop/Public was not opened. XML and Hyper checks do not prove the workbook renders correctly. Open the updated workbook and verify:
+The user confirms the release candidate opened successfully in Tableau Desktop and is approved for submission. The approved workbook has now been promoted to the main deliverable.
 
-1. The dashboard opens without workbook or extract warnings.
-2. The benchmark chart shows manual research, automated research, review, combined workflow and time saved in minutes.
-3. KPI text and chart tooltips clearly identify founder-reported measurements, `n=1`, and the assumptions behind €26,600 gross value.
-4. The ROI chart distinguishes the benchmark-based illustration from the retained Conservative/Base/Optimistic scenarios.
-5. Captions do not imply that a user-reported zero-issue review is an accuracy score or that gross value is net ROI.
-6. Synthetic deterministic evaluation, saved Tesco provider observations, the Greggs backend trace duration and the user-reported end-to-end benchmark remain clearly separate. Confirm that the trace is not presented as the exact timed benchmark execution.
+Minor layout limitations remain: long caveat and category text may wrap when the dashboard is shown in a reduced window or scaled below its desktop canvas size. The user accepted the displayed filters, units, data and layout for submission.
 
-Rendering status remains **not manually verified**.
+## Excel visual verification
+
+The user reports visually opening [`../cost_estimation/companyscope_round2_roi_model.xlsx`](../cost_estimation/companyscope_round2_roi_model.xlsx) in Microsoft Excel and confirming the displayed calculations:
+
+| Horizon | Modeled cost | Potential gross labor value | Net ROI |
+| --- | ---: | ---: | ---: |
+| 12 months | €37,487.18 | €26,600 | −29.04% |
+| 36 months | €47,461.54 | €79,800 | +68.14% |
+
+The workbook retains editable inputs and formulas. Manually changing an assumption and confirming Excel recalculates the outputs has **not** been verified.
+
+## Evidence and interpretation limits
+
+- Greggs benchmark timings are founder-reported for one company/task (n=1), with possible familiarity bias and no independent quality validation.
+- The 19.194724-second Greggs LangSmith backend trace is not independently linked to the separate 24-second end-to-end benchmark timing.
+- Tesco and Greggs finding counts are saved system classifications, not semantic entailment or factual accuracy measurements.
+- Deterministic evaluations are synthetic checks, not live model-quality results. Model token-rate costs are calculated estimates, not actual invoices.
+- ROI volume and hourly rate are assumptions; gross labor value is distinct from cost-adjusted net ROI.

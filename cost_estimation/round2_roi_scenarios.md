@@ -41,6 +41,10 @@ For an illustrative net ROI only, this benchmark-derived gross value is compared
 
 The user reported that no incorrect or missing information was identified during their review. No fact-opportunity denominator, independent adjudication or evidence-coverage score was recorded, so this is not a factual-accuracy rate. The founder may be more familiar with the workflow than a typical user (familiarity/order bias); this one task does not establish typical performance or universal accuracy. A user-inspected LangSmith trace corroborates Greggs identity and records a separate 19.194724-second backend duration. It is not established as the exact 24-second end-to-end benchmark run, so the benchmark timing remains user-reported. Saved research run metadata available locally is for Tesco. See [`../benchmark/round2_greggs_20261202_results.csv`](../benchmark/round2_greggs_20261202_results.csv) and [`../langsmith/README.md`](../langsmith/README.md).
 
+## Excel display check
+
+The user reports visually opening [`companyscope_round2_roi_model.xlsx`](companyscope_round2_roi_model.xlsx) in Microsoft Excel and confirming the displayed results: 12-month modeled cost €37,487.18, potential gross labor value €26,600, and net ROI −29.04%; 36-month modeled cost €47,461.54, potential gross labor value €79,800, and net ROI +68.14%. These are scenario calculations based on the stated inputs. Excel recalculation after manually changing an editable assumption has not been confirmed.
+
 ## Replace assumptions after further benchmarking
 
 Update annual cases only from an explicitly stated workload scenario; replace the 0.25/0.75/1.25 hours with observed `manual duration − CompanyScope duration − incremental review/rework`; replace €81.25 with an agreed finance-approved labor-cost basis; replace deployment/platform/maintenance estimates with actual quotes or invoices; and reconcile research API charges with provider statements. Keep both the original scenario and revised inputs in the workbook/report for auditability.
